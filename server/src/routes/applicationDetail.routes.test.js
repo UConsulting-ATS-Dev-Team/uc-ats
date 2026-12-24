@@ -22,7 +22,7 @@ vi.mock('../utils/lockedRecords.js', () => ({
 const users = {
   admin: { id: 'admin-1', role: 'ADMIN', email: 'admin@example.com' },
   member: { id: 'member-1', role: 'MEMBER', email: 'member@example.com' },
-  applicant: { id: 'user-1', role: 'USER', email: 'applicant@example.com', studentId: '123456789' },
+  applicant: { id: 'user-1', role: 'USER', email: 'applicant@example.com', studentId: '123456789', emailVerifiedAt: new Date('2026-10-01') },
   memberWhoApplied: { id: 'member-2', role: 'MEMBER', email: 'applicant@example.com' },
 };
 

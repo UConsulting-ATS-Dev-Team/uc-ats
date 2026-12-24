@@ -47,6 +47,7 @@ const candidateUser = {
   role: 'USER',
   isActive: true,
   email: 'cand@example.com',
+  emailVerifiedAt: new Date('2026-10-01'),
   fullName: 'Cand Idate',
   studentId: '405123456',
 };
@@ -55,6 +56,7 @@ const otherCandidate = {
   role: 'USER',
   isActive: true,
   email: 'other@example.com',
+  emailVerifiedAt: new Date('2026-10-01'),
   fullName: 'Other Person',
   studentId: '405999999',
 };
@@ -209,12 +211,12 @@ describe('replacement window', () => {
     expect(window.reason).toMatch(/Only the applicant/i);
   });
 
-  it('matches an applicant by student ID when the emails differ', () => {
+  it('does not match an applicant on student ID alone', () => {
     const window = replacementWindow(
       application({ email: 'old-address@example.com', candidate: null }),
       candidateUser
     );
-    expect(window.canReplace).toBe(true);
+    expect(window.canReplace).toBe(false);
   });
 });
 

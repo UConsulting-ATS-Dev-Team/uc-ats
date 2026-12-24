@@ -204,7 +204,7 @@ export default function ApplicantInformation() {
         const noApplication =
           e.message?.includes('User not found or no studentId associated') ||
           e.message?.includes('Candidate not found for this user');
-        if (!noApplication) setLoadError(e.message || 'Failed to load your applications');
+        if (!noApplication) setLoadError((e.code && e.serverMessage) || e.message || 'Failed to load your applications');
         setApplications([]);
         await loadOnboarding();
       }

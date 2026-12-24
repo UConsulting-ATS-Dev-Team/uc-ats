@@ -154,7 +154,7 @@ describe('resolveGoogleUser and applicants', () => {
     expect(locks.every((sql) => sql.includes('FOR UPDATE'))).toBe(true);
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u-1' },
-      data: { isExternalTalent: false, studentId: UID, claimedStudentId: null },
+      data: { isExternalTalent: false, studentId: UID, claimedStudentId: UID },
     });
     expect(user.isExternalTalent).toBe(false);
   });

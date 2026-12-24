@@ -2,7 +2,7 @@
 // three doors that would otherwise let somebody in or out on their own: a
 // candidate changing or cancelling the booking, a member claiming the session,
 // and a member leaving it.
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 
 vi.mock('../prismaClient.js', () => {
@@ -20,7 +20,7 @@ vi.mock('../prismaClient.js', () => {
   };
 });
 
-let currentUser = { id: 'cand-1', role: 'USER' };
+let currentUser = { id: 'cand-1', role: 'USER', emailVerifiedAt: new Date('2026-10-01') };
 vi.mock('../middleware/auth.js', () => ({
   requireAuth: (req, res, next) => {
     req.user = currentUser;
@@ -31,8 +31,8 @@ vi.mock('../services/activeCycle.js', () => ({
   resolveCandidateCycle: vi.fn(async () => ({ id: 'c1' })),
   resolveAdminCycle: vi.fn(async () => ({ id: 'c1' })),
 }));
-vi.mock('../utils/applicationOwnership.js', () => ({
-  AmbiguousApplicationError: class extends Error {},
+vi.mock('../utils/applicationOwnership.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   findOwnApplication: vi.fn(async () => ({ id: 'app-1', status: 'UNDER_REVIEW', currentRound: '2' })),
 }));
 vi.mock('../services/candidateSchedulingView.js', () => ({
@@ -85,7 +85,7 @@ afterAll(() => new Promise((resolve) => server.close(resolve)));
 
 beforeEach(() => {
   vi.clearAllMocks();
-  currentUser = { id: 'cand-1', role: 'USER' };
+  currentUser = { id: 'cand-1', role: 'USER', emailVerifiedAt: new Date('2026-10-01') };
 });
 
 const ownedSignup = (isVirtual) => ({ id: 'su-1', slot: { interview: { isVirtual } } });
@@ -155,5 +155,19 @@ describe('a member and a virtual coffee chat', () => {
     const res = await call('/api/member/interview-slot-assignments/as-1', 'DELETE');
     expect(res.status).toBe(200);
     expect(prisma.interviewSlotAssignment.update).toHaveBeenCalled();
+  });
+});
+
+describe('interview sign-up for an applicant whose email is not settled', () => {
+  const confirmed = currentUser;
+  afterEach(() => {
+    currentUser = confirmed;
+  });
+
+  it('asks for a confirmed email instead of showing nothing to book', async () => {
+    currentUser = { ...confirmed, emailVerifiedAt: null };
+    const res = await call('/api/my-interview-signups', 'GET');
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('EMAIL_NOT_CONFIRMED');
   });
 });

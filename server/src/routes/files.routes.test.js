@@ -35,6 +35,7 @@ const candidate = {
   role: 'USER',
   isActive: true,
   email: 'rk@kw.com',
+  emailVerifiedAt: new Date('2026-10-01'),
   studentId: '912345786',
 };
 

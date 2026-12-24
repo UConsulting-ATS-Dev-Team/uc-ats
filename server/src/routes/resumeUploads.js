@@ -10,7 +10,7 @@ import prisma from '../prismaClient.js';
 import { putResume, getResume, removeResume, resumeUploadLocation } from '../services/resumeStorage.js';
 import { requireAuth } from '../middleware/auth.js';
 import { acceptDocumentLink, signDocumentLink } from '../services/documentLinks.js';
-import { isOwnedBy, isStaff } from '../utils/applicationOwnership.js';
+import { canOpenAsOwner, isOwnedBy, isStaff } from '../utils/applicationOwnership.js';
 import { isApplicationLocked, sendRecordLocked } from '../utils/lockedRecords.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -88,7 +88,7 @@ export function replacementWindow(application, user, now = new Date()) {
   // file is not bound by it, and the replaced version is kept either way.
   if (isAdminReplacing(application, user)) return { ...base, canReplace: true, reason: null };
 
-  if (!isOwnedBy(application, user)) {
+  if (!canOpenAsOwner(application, user)) {
     return { ...base, canReplace: false, reason: 'Only the applicant can replace this resume.' };
   }
 
@@ -168,7 +168,7 @@ async function loadApplication(res, applicationId, user) {
     res.status(404).json({ error: 'Application not found' });
     return null;
   }
-  if (!isOwnedBy(application, user) && !isStaff(user)) {
+  if (!canOpenAsOwner(application, user) && !isStaff(user)) {
     res.status(403).json({ error: 'Forbidden' });
     return null;
   }
@@ -221,7 +221,7 @@ router.post(
       // Ownership is checked before the window so staff get "not yours", not a
       // deadline message about someone else's application.
       const byAdmin = isAdminReplacing(application, req.user);
-      if (!byAdmin && !isOwnedBy(application, req.user)) {
+      if (!byAdmin && !canOpenAsOwner(application, req.user)) {
         return res.status(403).json({ error: 'Only the applicant can replace this resume.' });
       }
       // A sealed application is not changed without an executive unlock.
@@ -314,7 +314,7 @@ router.post('/:uploadId/link', requireAuth, async (req, res) => {
       select: { application: { select: applicationWithOwnership } },
     });
     if (!upload) return res.status(404).json({ error: 'Resume not found' });
-    if (!isOwnedBy(upload.application, req.user) && !isStaff(req.user)) {
+    if (!canOpenAsOwner(upload.application, req.user) && !isStaff(req.user)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     res.json({ access: signDocumentLink(`resume-upload:${req.params.uploadId}`, req.user.id) });
@@ -340,7 +340,7 @@ router.get('/:uploadId/file', acceptDocumentLink(linkedUpload), requireAuth, asy
     });
 
     if (!upload || !upload.storagePath) return res.status(404).json({ error: 'Resume not found' });
-    if (!isOwnedBy(upload.application, req.user) && !isStaff(req.user)) {
+    if (!canOpenAsOwner(upload.application, req.user) && !isStaff(req.user)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
