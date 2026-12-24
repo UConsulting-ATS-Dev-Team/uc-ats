@@ -763,7 +763,8 @@ router.post('/resend-verification', async (req, res) => {
       return res.status(400).json({ error: 'Enter your email address.' });
     }
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    // Ignoring case, like /login: older accounts hold the address as it was typed.
+    const user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
 
     // Both self-signup paths issue verification links, so both can resend. A
     // staff account cannot: those are created by an admin and never gated on

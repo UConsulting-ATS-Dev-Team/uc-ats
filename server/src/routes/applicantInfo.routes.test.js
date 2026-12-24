@@ -26,6 +26,7 @@ const candidateUser = {
   role: 'USER',
   isActive: true,
   email: 'cand@example.com',
+  emailVerifiedAt: new Date('2026-10-01'),
   fullName: 'Cand Idate',
   studentId: '405123456',
 };
@@ -34,6 +35,7 @@ const otherCandidate = {
   role: 'USER',
   isActive: true,
   email: 'other@example.com',
+  emailVerifiedAt: new Date('2026-10-01'),
   fullName: 'Other Person',
   studentId: '405999999',
 };
@@ -305,17 +307,11 @@ describe('PATCH /api/applicant-info/talent-pool', () => {
     expect(txMock.clientResumeAssignment.updateMany).not.toHaveBeenCalled();
   });
 
-  it('matches applications on email and student ID, like ownership does', async () => {
+  it('matches applications on the confirmed email only, like ownership does', async () => {
     await setConsent(true);
-    const or = prisma.application.findMany.mock.calls[0][0].where.OR;
-    expect(or).toEqual(
-      expect.arrayContaining([
-        { email: candidateUser.email },
-        { studentId: candidateUser.studentId },
-        { candidate: { email: candidateUser.email } },
-        { candidate: { studentId: candidateUser.studentId } },
-      ])
-    );
+    expect(prisma.application.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{ email: { equals: candidateUser.email, mode: 'insensitive' } }],
+    });
   });
 
   it('requires an explicit answer rather than treating a blank as no', async () => {

@@ -128,7 +128,8 @@ export const linkTalentAccountToUid = async (userId, studentId, { addressKey, ex
       if (addressKey !== undefined && !(await addressesStillMatch(tx, studentId, addressKey))) return null;
       return tx.user.update({
         where: { id: userId },
-        data: { ...extra, isExternalTalent: false, studentId, claimedStudentId: null }
+        // Kept in both: that is how hasProvenStudentId tells this from a typed one.
+        data: { ...extra, isExternalTalent: false, studentId, claimedStudentId: studentId }
       });
     });
     if (updated) invalidateUserCache(updated.id);

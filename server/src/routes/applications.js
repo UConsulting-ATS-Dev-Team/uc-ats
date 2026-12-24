@@ -10,6 +10,14 @@ import { resolveCycleForRequest } from '../services/activeCycle.js';
 import { claimLumaGuestsForCandidate } from '../services/luma/ingestGuests.js';
 import { getCycleEventParticipation, getCycleReferrals } from '../services/applicationParticipation.js';
 import { applicationParamGuard, redactLockedApplications } from '../utils/lockedRecords.js';
+import {
+  APPLICATION_EMAIL_MISMATCH_BODY,
+  EMAIL_NOT_CONFIRMED_BODY,
+  canOpenAsOwner,
+  hasApplicationUnderAnotherEmail,
+  needsEmailConfirmation,
+  ownApplicationWhere,
+} from '../utils/applicationOwnership.js';
 import { putResume, removeResume, resumeUploadLocation, storageErrorResponse } from '../services/resumeStorage.js';
 import {
   documentSize,
@@ -878,58 +886,29 @@ router.post('/:id/comments', requireAdminOrMember, async (req, res) => {
 // Get all applications for the current user (candidate)
 router.get('/my-applications', requireAuth, async (req, res) => {
   try {
-    const userId = req.user.id;
-    console.log('Fetching applications for user:', userId);
+    if (needsEmailConfirmation(req.user)) return res.status(403).json(EMAIL_NOT_CONFIRMED_BODY);
 
-    // First, get the user to find their studentId
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { studentId: true, email: true, fullName: true, profileImage: true }
-    });
+    const owned = ownApplicationWhere(req.user);
+    const applications = owned
+      ? await prisma.application.findMany({
+          where: owned,
+          include: {
+            cycle: {
+              select: {
+                id: true,
+                name: true,
+                isActive: true,
+                startDate: true,
+                endDate: true
+              }
+            }
+          },
+          orderBy: { submittedAt: 'desc' }
+        })
+      : [];
 
-    console.log('User found:', user);
-
-    if (!user || !user.studentId) {
-      console.log('No user or studentId found for user:', userId);
-      return res.status(404).json({ 
-        error: 'User not found or no studentId associated',
-        details: {
-          userId,
-          hasUser: !!user,
-          hasStudentId: user ? !!user.studentId : false
-        }
-      });
-    }
-
-    // Directly query applications table by studentId
-    // Convert user.studentId to string since applications table stores it as string
-    const applications = await prisma.application.findMany({
-      where: { 
-        studentId: user.studentId.toString()
-      },
-      include: {
-        cycle: {
-          select: {
-            id: true,
-            name: true,
-            isActive: true,
-            startDate: true,
-            endDate: true
-          }
-        }
-      },
-      orderBy: { submittedAt: 'desc' }
-    });
-
-    console.log(`Found ${applications.length} applications for studentId: ${user.studentId}`);
-
-    // If no applications found, let's check what studentIds exist in the applications table
-    if (applications.length === 0) {
-      const allStudentIds = await prisma.application.findMany({
-        select: { studentId: true },
-        distinct: ['studentId']
-      });
-      console.log('Available studentIds in applications table:', allStudentIds.map(app => app.studentId));
+    if (applications.length === 0 && (await hasApplicationUnderAnotherEmail(prisma, req.user))) {
+      return res.status(409).json(APPLICATION_EMAIL_MISMATCH_BODY);
     }
 
     // A member's own applications are part of their sealed record too.
@@ -980,15 +959,8 @@ router.get('/:id', async (req, res) => {
     // /candidates (GET /api/member/all-applications) and have no detail page,
     // so a member reads only an application of their own, like anyone else.
     if (req.user.role !== 'ADMIN') {
-      const ownsByEmail = req.user.email && (
-        application.email === req.user.email ||
-        application.candidate?.email === req.user.email
-      );
-      const ownsByStudentId = req.user.studentId && (
-        application.studentId === req.user.studentId ||
-        application.candidate?.studentId === req.user.studentId
-      );
-      if (!ownsByEmail && !ownsByStudentId) {
+      if (needsEmailConfirmation(req.user)) return res.status(403).json(EMAIL_NOT_CONFIRMED_BODY);
+      if (!canOpenAsOwner(application, req.user)) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }

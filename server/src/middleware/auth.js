@@ -16,6 +16,8 @@ const AUTH_USER_SELECT = {
   isActive: true,
   graduationClass: true,
   studentId: true,
+  // Equal to studentId when that was proved, not just typed (applicationOwnership.js).
+  claimedStudentId: true,
   profileImage: true,
   createdAt: true,
   // Read by the talent portal on every request to decide whether an account may

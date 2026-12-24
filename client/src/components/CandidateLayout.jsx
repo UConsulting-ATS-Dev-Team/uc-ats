@@ -17,6 +17,7 @@ import {
 import UConsultingLogo from './UConsultingLogo';
 import FeatureRequestModal from './FeatureRequestModal';
 import ThemeToggle from './ThemeToggle';
+import ConfirmEmailNotice from './ConfirmEmailNotice';
 import '../styles/CandidateLayout.css';
 
 const FEATURE_REQUEST_NAV = {
@@ -153,7 +154,11 @@ const CandidateLayout = ({ children }) => {
         <div className="content-area">
           <main className="main-content">
             <div className="content-container">
-              {children}
+              <ConfirmEmailNotice />
+              {/* Reloads the page's data once the address is confirmed. */}
+              <React.Fragment key={user?.emailVerifiedAt ? 'confirmed' : 'unconfirmed'}>
+                {children}
+              </React.Fragment>
             </div>
           </main>
         </div>
