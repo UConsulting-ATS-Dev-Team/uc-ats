@@ -10,6 +10,7 @@ import {
   Container,
 } from '@mui/material';
 import UConsultingLogo from '../components/UConsultingLogo';
+import { MIN_PASSWORD_LENGTH, PASSWORD_HINT, PASSWORD_TOO_SHORT } from '../utils/passwordRules';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -41,6 +42,11 @@ export default function ResetPassword() {
       const message = 'Both password fields are required';
       setError(message);
       setConfirmError(message);
+      return;
+    }
+
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setError(PASSWORD_TOO_SHORT);
       return;
     }
 
@@ -117,6 +123,7 @@ export default function ResetPassword() {
                   if (confirmError || error) clearErrors();
                 }}
                 required
+                helperText={PASSWORD_HINT}
                 sx={{ mb: 2 }}
               />
               <TextField

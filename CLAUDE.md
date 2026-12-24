@@ -222,7 +222,9 @@ The system follows a **recruiting cycle-based workflow**:
 - Auto-syncs Google Forms responses on startup and every 5 minutes
 
 **Route Organization:**
-- `/api/auth` - Authentication (login, signup, password reset)
+- `/api/auth` - Authentication (login, signup, password reset). Password sign-in is limited
+  per address (`services/signInLimiter.js`, in memory: one instance only). New passwords need
+  `MIN_PASSWORD_LENGTH` characters; sign-in never checks length.
 - `/api/admin` - Admin-only operations (cycle mgmt, interviews, user mgmt, document grading)
 - `/api/member` - Member role operations (interview assignments, document grading, referrals)
 - `/api/talent` - External talent portal: a self-registered UCLA student's own profile,

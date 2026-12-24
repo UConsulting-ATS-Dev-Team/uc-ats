@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../context/AuthContext';
+import { MIN_PASSWORD_LENGTH } from '../utils/passwordRules';
 import UConsultingLogo from '../components/UConsultingLogo';
 import { googleSignInEnabled } from '../utils/googleSignIn';
 import { postLoginDestination } from '../utils/postLoginDestination';
@@ -30,7 +31,6 @@ import { postLoginDestination } from '../utils/postLoginDestination';
 // because there is no shared module between client and server here - the server
 // is the one that decides, this only saves a round trip on an obvious typo.
 const UCLA_EMAIL_PATTERN = /^[^\s@]+@(?:[a-z0-9-]+\.)*ucla\.edu$/i;
-const MIN_PASSWORD_LENGTH = 10;
 
 const TalentSignUp = () => {
   const [fullName, setFullName] = useState('');
