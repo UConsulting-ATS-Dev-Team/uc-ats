@@ -10,6 +10,7 @@ vi.mock('../prismaClient.js', () => ({
   default: {
     application: { findUnique: vi.fn(), findMany: vi.fn() },
     user: { findUnique: vi.fn() },
+    decisionMessage: { findMany: vi.fn() },
   }
 }));
 
@@ -33,6 +34,7 @@ const application = {
   candidateId: 'cand-1',
   candidate: { id: 'cand-1', studentId: '123456789', email: 'applicant@example.com' },
   comments: [{ id: 'c-1', content: 'reviewer note' }],
+  resumeDecision: 'yes',
 };
 
 describe('GET /api/applications/:id', () => {
@@ -58,6 +60,7 @@ describe('GET /api/applications/:id', () => {
       Object.values(users).find((u) => u.id === id) ?? null);
     prisma.application.findUnique.mockResolvedValue(application);
     prisma.application.findMany.mockResolvedValue([]);
+    prisma.decisionMessage.findMany.mockResolvedValue([]);
   });
 
   const get = (user) =>
@@ -68,7 +71,9 @@ describe('GET /api/applications/:id', () => {
   it('serves an admin the application with reviewer comments', async () => {
     const res = await get(users.admin);
     expect(res.status).toBe(200);
-    expect((await res.json()).comments).toHaveLength(1);
+    const body = await res.json();
+    expect(body.comments).toHaveLength(1);
+    expect(body.resumeDecision).toBe('yes');
   });
 
   it("refuses a member someone else's application", async () => {
@@ -76,15 +81,23 @@ describe('GET /api/applications/:id', () => {
     expect(res.status).toBe(403);
   });
 
-  it('serves the applicant their own application, without reviewer comments', async () => {
+  it('serves the applicant their own application, without anything reviewers wrote or decided', async () => {
     const res = await get(users.applicant);
     expect(res.status).toBe(200);
-    expect((await res.json()).comments).toEqual([]);
+    const body = await res.json();
+    expect(body.id).toBe('app-1');
+    expect(body).not.toHaveProperty('comments');
+    expect(body).not.toHaveProperty('resumeDecision');
+    expect(body).not.toHaveProperty('candidate');
   });
 
-  it('serves a member their own application, without reviewer comments', async () => {
+  it('serves a member their own application, without anything reviewers wrote or decided', async () => {
     const res = await get(users.memberWhoApplied);
     expect(res.status).toBe(200);
-    expect((await res.json()).comments).toEqual([]);
+    const body = await res.json();
+    expect(body.id).toBe('app-1');
+    expect(body).not.toHaveProperty('comments');
+    expect(body).not.toHaveProperty('resumeDecision');
+    expect(body).not.toHaveProperty('candidate');
   });
 });
