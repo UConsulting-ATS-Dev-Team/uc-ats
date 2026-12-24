@@ -37,8 +37,6 @@ const READ_ONLY_FIELDS = [
   'id',
   'email',
   'studentId',
-  'status',
-  'currentRound',
   'submittedAt',
   // Shown so the page can render the current answer, but changed through its
   // own endpoint rather than the general PATCH - see the note there.

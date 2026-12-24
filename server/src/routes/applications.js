@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import prisma from '../prismaClient.js';
 import { requireAuth, requireAdmin, requireAdminOrMember } from '../middleware/auth.js';
 import { getFormQuestions, getResponses } from '../services/google/forms.js';
+import { toApplicantView } from '../services/applicantApplicationView.js';
 import { getGroupMemberUsers, groupMemberUserInclude } from '../utils/groupMembers.js';
 import config from '../config.js';
 import { resolveCycleForRequest } from '../services/activeCycle.js';
@@ -933,7 +934,7 @@ router.get('/my-applications', requireAuth, async (req, res) => {
     }
 
     // A member's own applications are part of their sealed record too.
-    res.json(await redactLockedApplications(req, applications));
+    res.json(await toApplicantView(await redactLockedApplications(req, applications)));
   } catch (error) {
     console.error('Error fetching user applications:', error);
     res.status(500).json({ 
@@ -993,6 +994,13 @@ router.get('/:id', async (req, res) => {
       }
     }
 
+    // Everyone past the check above who is not an admin is the applicant, member
+    // or not. They get the applicant's view: no decisions, comments or history.
+    if (req.user.role !== 'ADMIN') {
+      const [view] = await toApplicantView([application]);
+      return res.json(view);
+    }
+
     // Fetch past applications for this applicant (excluding current application)
     // Prefer candidateId (proper relation) with fallback to studentId
     let pastApplications = [];
@@ -1032,13 +1040,7 @@ router.get('/:id', async (req, res) => {
       });
     }
 
-    // Comments are staff notes about the applicant. The owner still gets their
-    // application, just without what reviewers wrote about it.
-    res.json({
-      ...application,
-      comments: req.user.role === 'ADMIN' ? application.comments : [],
-      pastApplications
-    });
+    res.json({ ...application, pastApplications });
   } catch (error) {
     console.error('Error fetching application:', error);
     console.error('Error details:', error.message, error.stack);
