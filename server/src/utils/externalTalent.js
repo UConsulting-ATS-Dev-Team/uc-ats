@@ -18,13 +18,18 @@ export const EXTERNAL_GENDERS = MEMBER_GENDERS;
 export const FULL_NAME_MAX_LENGTH = 120;
 export const EMAIL_MAX_LENGTH = 254;
 
-// There is no minimum on POST /api/auth/register, which predates this file, but
-// that endpoint is reached by applicants who are already in a Google Form
-// pipeline. This one is linked from a public page, so it gets a floor. Ten
-// rather than the twelve partner-client accounts use: those credentials are
-// handed to an outside organization with no self-service reset, and these are
-// chosen by their owner, who can reset them.
+// The shortest password anyone may choose for themselves: every sign-up form and
+// password reset. Never checked at sign-in, so a shorter existing password keeps
+// working. Ten rather than the twelve partner-client accounts use: those
+// credentials are handed to an outside organization with no self-service reset,
+// and these are chosen by their owner, who can reset them.
 export const MIN_PASSWORD_LENGTH = 10;
+
+/** What is wrong with a newly chosen password, or null. */
+export const newPasswordProblem = (password) =>
+  typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH
+    ? null
+    : `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
 
 // A verification link is a one-shot proof of address, not a session. A day is
 // long enough to survive a student ignoring it until the evening and short
@@ -87,9 +92,8 @@ export const sanitizeExternalSignup = (input = {}) => {
     errors.push('Use your UCLA email address, ending in ucla.edu.');
   }
 
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    errors.push(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-  }
+  const passwordProblem = newPasswordProblem(password);
+  if (passwordProblem) errors.push(passwordProblem);
 
   if (!YEAR_PATTERN.test(graduationYear)) {
     errors.push('Enter your graduation year as four digits, for example 2027.');
