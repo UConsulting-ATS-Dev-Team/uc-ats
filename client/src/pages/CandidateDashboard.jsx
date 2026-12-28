@@ -42,6 +42,9 @@ export default function CandidateDashboard() {
     // Applications are read only to hide "Apply Here" from someone who already
     // applied, so only when there is a form to show. If they cannot be read,
     // the button stays hidden: showing it could invite a second application.
+    // The exception is an unconfirmed email, which every new account starts
+    // with. Hiding the form from them would cost first-time applicants, so it
+    // shows with a line telling anyone who already applied not to do it again.
     const offerApplication = async (cycle) => {
       if (!applyLinkFor(cycle, [])) return;
       try {
@@ -50,6 +53,12 @@ export default function CandidateDashboard() {
           setApplyOffer({ href: applyLinkFor(cycle, applications), closesAt: cycle.applicationDeadline });
         }
       } catch (error) {
+        if (error?.code === 'EMAIL_NOT_CONFIRMED') {
+          if (!cancelled) {
+            setApplyOffer({ href: applyLinkFor(cycle, []), closesAt: cycle.applicationDeadline, unconfirmed: true });
+          }
+          return;
+        }
         console.error('Error checking for an existing application:', error);
       }
     };
@@ -115,6 +124,11 @@ export default function CandidateDashboard() {
           {applyOffer?.href && (
             <span className="next-deadline-action">
               <ApplyHereButton href={applyOffer.href} closesAt={applyOffer.closesAt} />
+              {applyOffer.unconfirmed && (
+                <span className="apply-here-caption apply-here-unconfirmed" role="note">
+                  Already applied? Don&apos;t apply again. Confirm your email to see your application.
+                </span>
+              )}
             </span>
           )}
         </div>

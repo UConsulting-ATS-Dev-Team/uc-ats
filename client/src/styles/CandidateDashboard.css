@@ -59,6 +59,11 @@
   margin-left: auto;
 }
 
+.apply-here-unconfirmed {
+  display: block;
+  margin-top: 0.25rem;
+}
+
 .dashboard-content {
   margin-top: 2rem;
 }
