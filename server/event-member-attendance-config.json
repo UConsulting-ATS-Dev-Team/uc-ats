@@ -36,7 +36,7 @@
             "validation": "numeric",
             "transform_regex": "\\D",
             "transform_replace": "",
-            "patterns": ["student id", "studentid", "ucla student id", "id number", "student number"]
+            "patterns": ["student id", "studentid", "ucla student id", "id number", "student number", "uid", "ucla id", "ucla uid"]
         }
     },
     "prisma_model": "MemberEventAttendance"

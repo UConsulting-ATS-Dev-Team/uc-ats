@@ -12,11 +12,40 @@ function loadEventFormConfig(configType) {
   }
 }
 
+// Event forms (RSVP, attendance and the member versions) have no question-id
+// map: `database_mappings` is empty in all four event-*-config.json files, and
+// a Google Form response carries question ids, never question titles. So the
+// titles come from the form itself, fetched once per sync run
+// (`getFormQuestions` in services/google/forms.js, turned into a map by
+// `buildQuestionTitleMap`), and each question is matched to a field by its
+// title against `field_patterns`.
+//
+// Without titles there is nothing to match on, so this throws and the sync
+// falls back to `createDynamicEventMapping`, which guesses from the answers
+// themselves. That guess is what used to run for every event form, and it is
+// why first sign-ups got the wrong first and last names: it takes the two
+// shortest word-like answers, which on most forms are not the name questions.
+
+// Turn the items of a `forms.get` response into { questionId: title }.
+export function buildQuestionTitleMap(items) {
+  const titles = {};
+  for (const item of items || []) {
+    const questionId = item?.questionItem?.question?.questionId;
+    if (questionId && typeof item.title === 'string') {
+      titles[questionId] = item.title;
+    }
+  }
+  return titles;
+}
+
 // Transform event form response using configuration mappings
-export function transformEventFormResponse(formResponse, configType, eventId) {
+export function transformEventFormResponse(formResponse, configType, eventId, questionTitles = {}) {
   const config = loadEventFormConfig(configType);
   if (!config) {
     throw new Error(`No configuration found for event form type: ${configType}`);
+  }
+  if (!questionTitles || Object.keys(questionTitles).length === 0) {
+    throw new Error(`No question titles for this ${configType} form, so its answers cannot be matched by title`);
   }
 
   const dbRecord = {
@@ -26,28 +55,45 @@ export function transformEventFormResponse(formResponse, configType, eventId) {
     rawResponse: formResponse // Keep raw data as backup
   };
 
-  // Transform each answer using the field mappings
+  // Pick one question per field: the one whose title matches that field best.
+  // Answers arrive in no particular order, so "last one wins" would let a
+  // question like "Who referred you? (their name)" overwrite the real name.
+  const chosen = {};
   for (const [questionId, answerData] of Object.entries(formResponse.answers || {})) {
     let mapping = null;
+    let score = 0;
 
-    // First try direct questionId mapping (like your existing form-config.json)
     if (config.database_mappings && config.database_mappings[questionId]) {
       mapping = config.database_mappings[questionId];
+      score = Infinity;
     } else {
-      // Try to match by field patterns (for forms without explicit question IDs)
-      const questionTitle = getQuestionTitle(formResponse, questionId);
-      mapping = findMappingByPatterns(config.field_patterns || {}, questionTitle);
+      const questionTitle = getQuestionTitle(questionTitles, questionId);
+      const match = findMappingByPatterns(config.field_patterns || {}, questionTitle);
+      if (match) {
+        mapping = match.mapping;
+        score = match.score;
+      } else {
+        console.warn(`No mapping found for question ID: ${questionId} with title: "${questionTitle}"`);
+      }
     }
 
-    if (!mapping) {
-      console.warn(`No mapping found for question ID: ${questionId} with title: "${questionTitle}"`);
-      continue;
+    if (!mapping) continue;
+    const current = chosen[mapping.field];
+    if (!current || score > current.score) {
+      chosen[mapping.field] = { mapping, score, answerData };
     }
+  }
 
+  for (const { mapping, answerData } of Object.values(chosen)) {
     const value = extractAnswerValue(answerData);
     const transformedValue = transformEventValue(value, mapping);
-
     dbRecord[mapping.field] = transformedValue;
+  }
+
+  // A form set to collect email addresses puts the address on the response,
+  // not in an answer.
+  if (!dbRecord.email && formResponse.respondentEmail) {
+    dbRecord.email = String(formResponse.respondentEmail).trim();
   }
 
   // Post-processing: Handle fullName field
@@ -56,55 +102,78 @@ export function transformEventFormResponse(formResponse, configType, eventId) {
     const nameParts = dbRecord.fullName.trim().split(/\s+/);
     dbRecord.firstName = nameParts[0] || '';
     dbRecord.lastName = nameParts.slice(1).join(' ') || '';
-    console.log(`Split fullName "${dbRecord.fullName}" into firstName: "${dbRecord.firstName}", lastName: "${dbRecord.lastName}"`);
-    delete dbRecord.fullName; // Remove fullName since we've split it
   }
-  
+  delete dbRecord.fullName;
+
   // Also handle case where firstName contains a full name (spaces) but lastName is missing
   // This can happen if a single "Full Name" question was incorrectly mapped to firstName
   if (dbRecord.firstName && !dbRecord.lastName && dbRecord.firstName.includes(' ')) {
     const nameParts = dbRecord.firstName.trim().split(/\s+/);
     if (nameParts.length >= 2) {
-      const originalFirstName = dbRecord.firstName;
       dbRecord.firstName = nameParts[0];
       dbRecord.lastName = nameParts.slice(1).join(' ');
-      console.log(`Split firstName "${originalFirstName}" (which contained full name) into firstName: "${dbRecord.firstName}", lastName: "${dbRecord.lastName}"`);
     }
   }
-  
-  // If firstName/lastName exist but fullName doesn't, that's fine - no action needed
-  // If neither firstName nor lastName exist, fall back to dynamic mapping later
+
+  // Matching by title found nothing to identify the person by: the form's
+  // questions are worded in a way the patterns do not cover. Let the caller
+  // fall back to guessing rather than store a nameless, addressless row.
+  if (!dbRecord.email && !dbRecord.studentId) {
+    throw new Error(`No email or student ID question matched on this ${configType} form`);
+  }
 
   return dbRecord;
 }
 
-// Extract question title from form response
-function getQuestionTitle(formResponse, questionId) {
-  // In a real implementation, this would require the form structure
-  // For now, return empty string and rely on question ID mapping
-  return '';
+// Extract question title from the form's own questions
+function getQuestionTitle(questionTitles, questionId) {
+  return (questionTitles && questionTitles[questionId]) || '';
 }
 
-// Find mapping by field patterns
+// Lowercase, drop punctuation and collapse spaces, so "First Name:" and
+// "first name" compare equal.
+function normalizeTitle(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9&]+/g, ' ')
+    .trim();
+}
+
+// Find mapping by field patterns.
+//
+// A pattern matches when it appears in the title as whole words, so "id" does
+// not match "did you attend" and "name" does not match "username". Among the
+// fields that match, the most specific wins: a title that is exactly the
+// pattern beats one that only contains it, and a longer pattern beats a
+// shorter one. That is what sends "First Name" to firstName rather than to
+// fullName's generic "name".
+//
+// A one-word pattern ("name", "first", "email") only counts in a short title
+// of up to SHORT_TITLE_WORDS words. Otherwise "Is this your first UC event?"
+// would fill in a first name and "Who referred you? (their name)" a full name.
+//
+// Returns { mapping, score } or null.
+const SHORT_TITLE_WORDS = 4;
+
 function findMappingByPatterns(fieldPatterns, questionTitle) {
-  if (!questionTitle) return null;
-  
-  const title = questionTitle.toLowerCase().trim();
-  console.log(`Question Title for pattern matching: "${title}"`);
-  console.log('Available field patterns:', JSON.stringify(fieldPatterns, null, 2));
-  
-  // Check each field pattern configuration
-  for (const [fieldKey, fieldConfig] of Object.entries(fieldPatterns)) {
-    if (fieldConfig.patterns) {
-      for (const pattern of fieldConfig.patterns) {
-        if (title.includes(pattern.toLowerCase())) {
-          return fieldConfig;
-        }
+  const title = normalizeTitle(questionTitle);
+  if (!title) return null;
+  const padded = ` ${title} `;
+  const titleWords = title.split(' ').length;
+
+  let best = null;
+  for (const fieldConfig of Object.values(fieldPatterns)) {
+    for (const rawPattern of fieldConfig.patterns || []) {
+      const pattern = normalizeTitle(rawPattern);
+      if (!pattern || !padded.includes(` ${pattern} `)) continue;
+      if (!pattern.includes(' ') && titleWords > SHORT_TITLE_WORDS) continue;
+      const score = (title === pattern ? 1000 : 0) + pattern.length;
+      if (!best || score > best.score) {
+        best = { mapping: fieldConfig, score };
       }
     }
   }
-  
-  return null;
+  return best;
 }
 
 // Extract the actual answer value from Google Form response structure

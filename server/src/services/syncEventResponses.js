@@ -1,7 +1,7 @@
 import prisma from '../prismaClient.js'; 
-import { getResponses } from './google/forms.js'
+import { getResponses, getFormQuestions } from './google/forms.js'
 import { extractFormIdFromUrl } from '../utils/formUtils.js'
-import { transformEventFormResponse, createDynamicEventMapping } from '../utils/eventDataMapper.js'
+import { transformEventFormResponse, createDynamicEventMapping, buildQuestionTitleMap } from '../utils/eventDataMapper.js'
 import { sendRSVPConfirmation, sendAttendanceConfirmation, formatEventDate } from './emailNotifications.js'
 import { sendSignupConfirmations } from './eventEmailSettings.js'
 
@@ -23,11 +23,25 @@ import { sendSignupConfirmations } from './eventEmailSettings.js'
 // not covered by this switch and still sends: a member who RSVPs in the app
 // never touched Luma, so nobody else has written to them.
 
-// Transform event form responses using configuration-based mapping
-function transformEventResponse(response, eventId, formType) {
+// The form's question titles, { questionId: title }, read once per sync run so
+// answers can be matched to fields by what each question asks. A form the
+// service account cannot read, or any other failure here, gives an empty map,
+// and every response then falls back to the dynamic guess - the same result
+// the sync gave before titles were read at all, so this never stops a sync.
+async function getQuestionTitles(formId) {
   try {
-    // Try to use configuration-based transformation first
-    return transformEventFormResponse(response, formType, eventId);
+    return buildQuestionTitleMap(await getFormQuestions(formId));
+  } catch (error) {
+    console.warn(`Could not read question titles for form ${formId}, matching answers by guess instead:`, error.message);
+    return {};
+  }
+}
+
+// Transform event form responses using configuration-based mapping
+function transformEventResponse(response, eventId, formType, questionTitles) {
+  try {
+    // Match answers to fields by question title first
+    return transformEventFormResponse(response, formType, eventId, questionTitles);
   } catch (configError) {
     console.warn(`Configuration-based transformation failed for ${formType}, falling back to dynamic mapping:`, configError.message);
     
@@ -67,6 +81,7 @@ export async function syncEventAttendance(eventId) {
 
     console.log(`Fetching responses from attendance form: ${formId}`);
     const responses = await getResponses(formId);
+    const questionTitles = await getQuestionTitles(formId);
 
     // Get existing attendance response IDs for this event
     const existingResponseIds = new Set(
@@ -88,7 +103,7 @@ export async function syncEventAttendance(eventId) {
     for (const response of newResponses) {
       totalProcessed++; // Count every response we attempt to process
       try {
-        const transformedData = transformEventResponse(response, eventId, 'attendance');
+        const transformedData = transformEventResponse(response, eventId, 'attendance', questionTitles);
         
         // Find or create the candidate
         let candidate = null;
@@ -216,6 +231,7 @@ export async function syncEventRSVP(eventId) {
 
     console.log(`Fetching responses from RSVP form: ${formId}`);
     const responses = await getResponses(formId);
+    const questionTitles = await getQuestionTitles(formId);
 
     // Get existing RSVP response IDs for this event
     const existingResponseIds = new Set(
@@ -237,7 +253,7 @@ export async function syncEventRSVP(eventId) {
     for (const response of newResponses) {
       totalProcessed++; // Count every response we attempt to process
       try {
-        const transformedData = transformEventResponse(response, eventId, 'rsvp');
+        const transformedData = transformEventResponse(response, eventId, 'rsvp', questionTitles);
         
         console.log(`Transformed data for RSVP response:`, JSON.stringify(transformedData, null, 2));
         
@@ -367,6 +383,7 @@ export async function syncMemberEventRSVP(eventId) {
 
     console.log(`Fetching responses from member RSVP form: ${formId}`);
     const responses = await getResponses(formId);
+    const questionTitles = await getQuestionTitles(formId);
 
     // Get existing member RSVP response IDs for this event
     const existingResponseIds = new Set(
@@ -389,7 +406,7 @@ export async function syncMemberEventRSVP(eventId) {
       totalProcessed++; // Count every response we attempt to process
       
       try {
-        const transformedData = transformEventResponse(response, eventId, 'member-rsvp');
+        const transformedData = transformEventResponse(response, eventId, 'member-rsvp', questionTitles);
         
         console.log(`Transformed data for member RSVP response:`, JSON.stringify(transformedData, null, 2));
         
@@ -486,6 +503,7 @@ export async function syncMemberEventAttendance(eventId) {
 
     console.log(`Fetching responses from member attendance form: ${formId}`);
     const responses = await getResponses(formId);
+    const questionTitles = await getQuestionTitles(formId);
 
     const existingResponseIds = new Set(
       (await prisma.memberEventAttendance.findMany({
@@ -505,7 +523,7 @@ export async function syncMemberEventAttendance(eventId) {
       totalProcessed++;
 
       try {
-        const transformedData = transformEventResponse(response, eventId, 'member-attendance');
+        const transformedData = transformEventResponse(response, eventId, 'member-attendance', questionTitles);
         console.log(`Transformed data for member attendance response:`, JSON.stringify(transformedData, null, 2));
 
         let member = null;

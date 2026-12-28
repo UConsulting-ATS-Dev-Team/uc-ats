@@ -1432,6 +1432,28 @@ current version and the only one "Apply Here" links to; sync reads every link in
    `form-config.json` needs a mapping there. Until both email and UID are mapped,
    sync skips that form's responses without storing them, so nothing is lost.
 
+### Event Sign-up Google Forms
+
+Event RSVP and attendance forms (and the member versions) have no question-id map, unlike
+the application form. Each sync run reads the form's question titles
+(`getFormQuestions`, turned into `{ questionId: title }` by `buildQuestionTitleMap`) and
+matches every answer to a field by its title against `field_patterns` in
+`server/event-*-config.json`
+([server/src/utils/eventDataMapper.js](server/src/utils/eventDataMapper.js)).
+
+- Patterns match whole words, and the most specific one wins: a title equal to a pattern
+  beats one containing it, and a longer pattern beats a shorter one, so "First Name" is
+  `firstName`, not `fullName`'s generic "name". A one-word pattern only counts in a title
+  of four words or fewer.
+- One question per field: the best-matching question, not whichever answer came last.
+- A form set to collect email addresses supplies `respondentEmail` when no question asks.
+- No titles (the service account cannot read the form) or no email/ID question matched
+  means the response falls back to `createDynamicEventMapping`, which guesses from the
+  answers. That guess is what wrote wrong names before titles were read (PROJ-025).
+- So a new event form needs: shared with the service account, and questions worded
+  "Email", "First Name", "Last Name" (or one "Full Name"), and "UID" / "UCLA ID" /
+  "Student ID".
+
 ### Creating a New Interview Round
 
 1. Admin creates `Interview` via Staging page or EventManagement

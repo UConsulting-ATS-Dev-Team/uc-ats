@@ -16,7 +16,7 @@ vi.mock('../prismaClient.js', () => ({
     eventAttendance: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() }
   }
 }));
-vi.mock('./google/forms.js', () => ({ getResponses: vi.fn() }));
+vi.mock('./google/forms.js', () => ({ getResponses: vi.fn(), getFormQuestions: vi.fn(() => Promise.resolve([])) }));
 vi.mock('./emailNotifications.js', () => ({
   sendRSVPConfirmation: vi.fn(() => Promise.resolve({ success: true })),
   sendAttendanceConfirmation: vi.fn(() => Promise.resolve({ success: true })),
@@ -25,7 +25,8 @@ vi.mock('./emailNotifications.js', () => ({
 vi.mock('./eventEmailSettings.js', () => ({ sendSignupConfirmations: vi.fn() }));
 vi.mock('../utils/eventDataMapper.js', () => ({
   transformEventFormResponse: vi.fn(),
-  createDynamicEventMapping: vi.fn()
+  createDynamicEventMapping: vi.fn(),
+  buildQuestionTitleMap: vi.fn(() => ({}))
 }));
 
 const prisma = (await import('../prismaClient.js')).default;
