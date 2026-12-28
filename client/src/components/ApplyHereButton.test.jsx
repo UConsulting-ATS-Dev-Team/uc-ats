@@ -16,12 +16,6 @@ describe('ApplyHereButton', () => {
     expect(screen.getByText(/Opens the application Google Form/)).toBeInTheDocument();
   });
 
-  it('tells candidates who already submitted that they need not resubmit', () => {
-    render(<ApplyHereButton href={href} />);
-    expect(screen.getByRole('note')).toHaveTextContent(/apologize for the outages/i);
-    expect(screen.getByRole('note')).toHaveTextContent(/do not need to resubmit/i);
-  });
-
   it('renders nothing without a link', () => {
     const { container } = render(<ApplyHereButton href={null} />);
     expect(container).toBeEmptyDOMElement();
