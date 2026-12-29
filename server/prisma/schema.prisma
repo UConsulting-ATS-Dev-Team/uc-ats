@@ -485,6 +485,7 @@ model RecruitingCycle {
   tutorialCompletions       TutorialCompletion[]
   liveVoteSessions          LiveVoteSession[]
   reviewDelibSessions       ReviewDelibSession[]
+  coffeeChatVoting          CoffeeChatVoting?
 
   @@map("recruiting_cycles")
 }
@@ -1217,6 +1218,7 @@ model InterviewSlotAssignment {
 
   slot InterviewSlot @relation(fields: [slotId, interviewId], references: [id, interviewId], onDelete: Cascade)
   user User          @relation("InterviewSlotAssignment", fields: [userId], references: [id], onDelete: Cascade)
+  coffeeTable CoffeeChatTable?
 
   @@index([slotId, removedAt])
   @@index([userId])
@@ -1307,9 +1309,64 @@ model InterviewEvaluation {
   evaluator        User                   @relation("InterviewEvaluator", fields: [evaluatorId], references: [id])
   interview        Interview              @relation(fields: [interviewId], references: [id])
   rubricScores     InterviewRubricScore[]
+  coffeeMark       CoffeeChatMark?
 
   @@unique([interviewId, applicationId, evaluatorId])
   @@map("interview_evaluations")
+}
+
+/// Coffee chat voting for one cycle. A vote itself is an InterviewEvaluation;
+/// this holds the settings. No row means voting is not set up, and coffee chats
+/// work as they did before it existed. Rules: services/coffeeVotes/voting.js.
+model CoffeeChatVoting {
+  cycleId             String          @id
+  /// Stars each member may give across the whole cycle.
+  starsPerMember      Int             @default(3)
+  /// Places in the first round, which is where the deliberation line sits.
+  spots               Int             @default(16)
+  /// Table rotations in a session.
+  rounds              Int             @default(7)
+  closesAt            DateTime?
+  /// Set by Close voting, and cleared by Reopen.
+  closedAt            DateTime?
+  tags                String[]        @default([])
+  /// [{ key, label }], each scored 1 to 5.
+  rubric              Json            @default("[]")
+  /// { applicationId: true | false }: added to or taken off the discuss list by hand.
+  discussion          Json            @default("{}")
+  remindersEnabled    Boolean         @default(true)
+  /// When each reminder batch was claimed, so only one server sends it.
+  endReminderSentAt   DateTime?
+  finalReminderSentAt DateTime?
+  updatedById         String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  cycle               RecruitingCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@map("coffee_chat_voting")
+}
+
+/// Tags and the star on one coffee chat vote. Its own table so that an ATS whose
+/// database has not had this migration yet still reads and saves evaluations.
+model CoffeeChatMark {
+  evaluationId String              @id
+  tags         String[]            @default([])
+  starred      Boolean             @default(false)
+  updatedAt    DateTime            @updatedAt
+  evaluation   InterviewEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@map("coffee_chat_marks")
+}
+
+/// The table a member sits at for a whole coffee chat session. Separate from
+/// InterviewSlotAssignment for the same reason as CoffeeChatMark.
+model CoffeeChatTable {
+  assignmentId String                  @id
+  tableNumber  Int
+  updatedAt    DateTime                @updatedAt
+  assignment   InterviewSlotAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@map("coffee_chat_tables")
 }
 
 model FirstRoundInterviewEvaluation {

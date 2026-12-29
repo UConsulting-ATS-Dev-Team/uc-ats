@@ -63,6 +63,7 @@ const ADMIN_NAV_SECTIONS = [
     section: 'Interviews',
     items: [
       { name: 'Interviews', href: '/admin/interviews', icon: ClockIcon },
+      { name: 'Coffee Chat Voting', href: '/admin/coffee-chats', icon: ChatBubbleLeftRightIcon },
       { name: 'Interview RSVP', href: '/interview-rsvp', icon: CalendarDaysIcon },
       { name: 'My Interviews', href: '/assigned-interviews', icon: UserGroupIcon2 },
       { name: 'Cases', href: '/cases', icon: PresentationChartBarIcon },

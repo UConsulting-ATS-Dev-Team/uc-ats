@@ -22,6 +22,7 @@ import {
 import apiClient from '../utils/api';
 import AccessControl from '../components/AccessControl';
 import MemberAvatar from '../components/MemberAvatar';
+import VotingNotice from '../components/coffeeVotes/VotingNotice';
 import AccountabilityPointsCard from '../components/AccountabilityPointsCard';
 import { hasCoverLetter } from '../utils/coverLetter';
 
@@ -221,6 +222,8 @@ export default function MemberDashboard() {
           Welcome, {user?.fullName}.
         </Typography>
       </Box>
+
+      <VotingNotice />
 
       <Box sx={{ mb: 3 }}>
         <AccountabilityPointsCard />

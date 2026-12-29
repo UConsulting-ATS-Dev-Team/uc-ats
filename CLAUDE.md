@@ -259,6 +259,8 @@ The system follows a **recruiting cycle-based workflow**:
   session is admin-only)
 - `/api/review-delibs` - Review team deliberations (admins, plus members of that team; running
   one is admin-only)
+- `/api/coffee-votes` - Coffee chat voting (admins and members; setup, closing and results are
+  admin-only)
 - `/api/decision-guides` - What each interview decision means, shown to reviewers
   (ADMIN/MEMBER read, admin-only write)
 - `/api/document-rubrics` - The resume / cover letter / video grading rubrics
@@ -759,6 +761,31 @@ The system follows a **recruiting cycle-based workflow**:
 - A decision set in a live vote goes through
   [server/src/services/stagingDecisions.js](server/src/services/stagingDecisions.js), the same
   write as Staging's inline decision picker, so it feeds decision processing unchanged.
+
+**Coffee chat voting:**
+- Members sit at one table for a whole session while pairs of candidates rotate past. They vote
+  on each person at `/coffee-chat-voting`; admins pair, seat and rank at `/admin/coffee-chats`.
+  Rules: `services/coffeeVotes/voting.js`, with the pure parts in `rotation.js` (who is at which
+  table) and `scoring.js` (points and averages). Ranking order and the deliberation columns are
+  views, so they are in `client/src/utils/coffeeVotes.js`.
+- A vote is an ordinary `InterviewEvaluation`: `decision` is the vote (Yes 4, Maybe-Yes 3,
+  Maybe-No 1, No 0), `notes` the note, `InterviewRubricScore` the rubric. Tags and the star are
+  in `CoffeeChatMark`, a member's table in `CoffeeChatTable`, and pairs are the existing
+  `InterviewSlotSignup.groupLabel` (`9A` is shown as 9↑, `9B` as 9↓).
+- `CoffeeChatVoting` holds one cycle's settings. **No row means voting is off** and coffee chats
+  behave as before. A `closesAt` that has passed closes voting without a job running.
+- **Nobody, admins included, is shown another member's vote while voting is open.** Any route
+  that returns coffee chat `InterviewEvaluation`s must pass them through `hideOpenVotes()`.
+  After closing, `assertVotingNotClosed()` keeps the older evaluation pages from changing one.
+- A no-show is taken out of their pair (`groupLabel` null), which stops asking members for a
+  vote on them. Votes already given still count.
+- Cumulative is coffee chat points plus the Resume Review overall (document averages plus
+  participation), the number Staging shows.
+- Nothing here advances anyone. A decision is saved through `/api/admin/save-decision` with
+  phase `coffee`, as Staging does.
+- Reminders (`reminders.js`, every 5 minutes): everyone on a session when the last one ends, and
+  an hour before closing to members missing votes. Each batch is claimed on the settings row
+  first, so one server sends it. Copy: `coffee-vote-reminder`.
 
 **Review team deliberations:**
 - After document grading, admins meet each review team to go over its grades. An admin starts

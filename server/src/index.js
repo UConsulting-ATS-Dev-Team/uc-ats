@@ -28,6 +28,7 @@ import execAccessRoutes from './routes/execAccess.js';
 import gmRecapRoutes from './routes/gmRecaps.js';
 import liveVoteRoutes from './routes/liveVotes.js';
 import reviewDelibRoutes from './routes/reviewDelibs.js';
+import coffeeVoteRoutes from './routes/coffeeVotes.js';
 import decisionGuideRoutes from './routes/decisionGuides.js';
 import documentRubricRoutes from './routes/documentRubrics.js';
 import masterCommunicationsRoutes from './routes/masterCommunications.js';
@@ -36,6 +37,7 @@ import { drainDecisionQueue } from './services/decisionSendQueue.js';
 import { processDueRecaps } from './services/gmRecaps.js';
 import { sendDueHostReminders } from './services/meetingHostReminders.js';
 import { sendDueAttendanceReminders } from './services/meetingAttendanceReminders.js';
+import { sendDueVoteReminders } from './services/coffeeVotes/reminders.js';
 import { requireAuth, requireAdmin } from './middleware/auth.js';
 import externalContainment from './middleware/externalContainment.js';
 import clientRoutes from './routes/client.js';
@@ -151,6 +153,7 @@ app.use('/api/exec-access/gm-recaps', gmRecapRoutes);
 app.use('/api/exec-access', execAccessRoutes);
 app.use('/api/live-votes', liveVoteRoutes);
 app.use('/api/review-delibs', reviewDelibRoutes);
+app.use('/api/coffee-votes', coffeeVoteRoutes);
 app.use('/api/decision-guides', decisionGuideRoutes);
 app.use('/api/document-rubrics', documentRubricRoutes);
 app.use('/api/master-communications', masterCommunicationsRoutes);
@@ -281,6 +284,16 @@ if (config.runCrons) {
       console.error('[gtkuc attendance reminders] run failed:', error);
     } finally {
       attendanceRemindersRunning = false;
+    }
+  });
+
+  // Coffee chat voting reminders. Each batch is claimed in the database first.
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      const sent = await sendDueVoteReminders();
+      if (sent > 0) console.log(`Sent ${sent} coffee chat voting reminder(s)`);
+    } catch (error) {
+      console.error('[coffee chat voting reminders] run failed:', error);
     }
   });
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import VotingNotice from '../components/coffeeVotes/VotingNotice';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeftIcon,
@@ -866,6 +867,7 @@ export default function AssignedInterviews() {
           and burying it at the bottom of the dashboard meant members could not
           find the thing recruitment had just emailed them about. */}
       <div style={{ padding: '0 24px 8px' }}>
+        <VotingNotice />
       </div>
 
       {/* Main Content - Interview Cards Grid */}

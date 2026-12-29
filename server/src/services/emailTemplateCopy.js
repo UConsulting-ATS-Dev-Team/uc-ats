@@ -263,6 +263,21 @@ const MEETING_ATTENDANCE_REMINDER = {
   ],
 };
 
+const COFFEE_VOTE_REMINDER = {
+  mergeFields: ['memberName'],
+  fields: [
+    line('subject', 'Subject', 'Review your coffee chat votes'),
+    line('greeting', 'Greeting', 'Hi {{memberName}},'),
+    block(
+      'intro',
+      'Before the details',
+      'Thank you for giving up your time to meet candidates. While the conversations are still fresh, please take a few minutes to look back over your votes.'
+    ),
+    block('outro', 'Closing', 'You can change a vote until voting closes. Recruitment starts deliberations after that.'),
+    signOff(RECRUITMENT_TEAM),
+  ],
+};
+
 const MEETING_SIGNUP_NOTIFICATION = {
   mergeFields: ['memberName', 'candidateName', 'candidateEmail', 'location'],
   fields: [
@@ -803,6 +818,7 @@ const TRANSACTIONAL_TEMPLATES = {
   'meeting-slot-created': MEETING_SLOT_CREATED,
   'meeting-host-reminder': MEETING_HOST_REMINDER,
   'meeting-attendance-reminder': MEETING_ATTENDANCE_REMINDER,
+  'coffee-vote-reminder': COFFEE_VOTE_REMINDER,
   'meeting-signup-notification': MEETING_SIGNUP_NOTIFICATION,
   'meeting-cancellation-candidate': MEETING_CANCELLATION_CANDIDATE,
   'meeting-cancellation-member': MEETING_CANCELLATION_MEMBER,
