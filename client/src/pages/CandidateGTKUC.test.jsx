@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CandidateGTKUC from './CandidateGTKUC';
@@ -53,7 +53,11 @@ const mockGets = (mine) => {
   });
 };
 
+// The slots above have fixed dates, so the clock is held before them.
+afterEach(() => vi.useRealTimers());
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-05T12:00:00Z') });
   vi.clearAllMocks();
   useAuth.mockReturnValue({ user: { role: 'USER', email: 'jordan@ucla.edu' } });
 });
@@ -64,6 +68,16 @@ describe('CandidateGTKUC one booking per cycle', () => {
     render(<CandidateGTKUC />);
     expect(await screen.findByText('Available Meeting Slots')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Sign Up' })).toHaveLength(2);
+  });
+
+  it('narrows the slots to one day', async () => {
+    mockGets([]);
+    render(<CandidateGTKUC />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Thu, Nov 5 (1)' }));
+    expect(screen.getByText('Sam Patel')).toBeInTheDocument();
+    expect(screen.queryByText('Avery Chen')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All days (2)' }));
+    expect(screen.getByText('Avery Chen')).toBeInTheDocument();
   });
 
   it('hides the slots behind the booked meeting', async () => {

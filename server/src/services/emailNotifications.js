@@ -490,6 +490,41 @@ const createMeetingSlotCreatedEmail = async (memberName, location, startTime, en
   });
 };
 
+// Several slots opened at once from the availability grid: the same copy as one
+// slot, with every time on a single card. No calendar invite, because an email
+// carries one; each slot's invite goes out when somebody books it.
+const createMeetingSlotsOpenedEmail = async (memberName, location, slots) => {
+  const copy = await resolveEmailCopy('meeting-slot-created');
+  const values = { memberName, location };
+
+  return composeEmail('meeting-slot-created', {
+    subject: `Your ${slots.length} Get to Know UC slots are open`,
+    values,
+    parts: [
+      part.greeting(copy.greeting),
+      part.copy(copy.intro),
+      part.card({
+        tone: 'success',
+        title: `Your Times (${slots.length})`,
+        lines: slots.map((slot) => escapeHtml(formatEmailDateTime(slot.startTime))),
+        rows: [{ label: 'Location', value: location }],
+      }),
+      part.copy(copy.outro),
+      part.signOff(copy.signOff),
+    ],
+  });
+};
+
+export const sendMeetingSlotsOpened = async (memberEmail, memberName, location, slots) => {
+  try {
+    const emailContent = await createMeetingSlotsOpenedEmail(memberName, location, slots);
+    return await sendEmail(memberEmail, emailContent.subject, emailContent.html, [], { category: 'MEETING', recipientName: memberName });
+  } catch (error) {
+    console.error('Error in sendMeetingSlotsOpened:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 // The host's own slot, as every GTKUC host email shows it.
 function slotDetailsCard(location, startTime, endTime) {
   return part.card({

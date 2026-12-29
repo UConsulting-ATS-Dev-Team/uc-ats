@@ -18,7 +18,9 @@ import {
 } from '../services/interviewRoster.js';
 import { sendSlackMessage } from '../services/slackService.js';
 import { sendMeetingCancellationEmail, sendRSVPConfirmation, formatEventDate, sendAdminMessageEmail } from '../services/emailNotifications.js';
-import { sendAndLogMeetingCommunication, MEETING_COMM_SUBJECTS, notifyHostSlotCreated } from '../services/meetingComms.js';
+import { sendAndLogMeetingCommunication, MEETING_COMM_SUBJECTS, notifyHostSlotCreated, notifyHostSlotsOpened } from '../services/meetingComms.js';
+import { openAvailability, AvailabilityError } from '../services/gtkucAvailability.js';
+import { GTKUC_WINDOW } from '../utils/gtkucWindow.js';
 import { candidateMeetingInvite } from '../services/meetingInvites.js';
 import { updateMeetingSlot, SlotUpdateError } from '../services/meetingSlotUpdates.js';
 import { setSlotAttendanceComplete, SlotAttendanceError } from '../services/meetingAttendance.js';
@@ -1091,6 +1093,41 @@ router.post('/meeting-slots', requireAuth, requireAdminOrMember, async (req, res
   } catch (error) {
     console.error('[POST /api/member/meeting-slots]', error);
     res.status(500).json({ error: 'Failed to create meeting slot' });
+  }
+});
+
+// Member: the days and hours the availability grid covers
+router.get('/gtkuc-availability', requireAuth, requireAdminOrMember, (req, res) => {
+  res.json({ window: GTKUC_WINDOW });
+});
+
+// Member: open a slot at every time picked on the availability grid
+router.post('/gtkuc-availability', requireAuth, requireAdminOrMember, async (req, res) => {
+  try {
+    const { location, capacity, startTimes } = req.body || {};
+
+    // Same gate as opening a single slot.
+    const profileState = await loadGtkucProfileState(req.user.id);
+    if (profileState.confirmationRequired) {
+      return res.status(409).json({
+        error: 'Confirm your Get to Know UC profile before opening a timeslot',
+        code: 'GTKUC_PROFILE_CONFIRMATION_REQUIRED',
+        missingFields: missingProfileFields(profileState.profile, profileState.user)
+      });
+    }
+
+    const { created, skipped } = await openAvailability({ memberId: req.user.id, location, capacity, startTimes });
+    res.json({ created: created.length, skipped });
+
+    notifyHostSlotsOpened(created, req.user).catch((err) =>
+      console.error('[POST /api/member/gtkuc-availability] confirmation failed', err)
+    );
+  } catch (error) {
+    if (error instanceof AvailabilityError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error('[POST /api/member/gtkuc-availability]', error);
+    res.status(500).json({ error: 'Failed to open your times' });
   }
 });
 

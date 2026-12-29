@@ -910,6 +910,18 @@ The system follows a **recruiting cycle-based workflow**:
   itself; attendance is still only a `member_event_attendance` row, and a walk-in without
   an RSVP is one switch away.
 
+**Get to Know UC availability grid:**
+- Members open many slots at once from the week grid on their Get to Know UC page
+  (`GET` / `POST /api/member/gtkuc-availability`). Each time picked becomes an ordinary
+  `MeetingSlot`, so booking, moving, reminders and attendance work on it unchanged.
+- The days and hours come from `GTKUC_WINDOW` in
+  [server/src/utils/gtkucWindow.js](server/src/utils/gtkucWindow.js). **Change its dates each
+  quarter.** The client reads the window from the API and keeps no copy. The one-slot form
+  ignores it, so a slot outside the window can still be opened by hand.
+- Times overlapping a slot the member already has are skipped and counted, under an advisory
+  lock on the member. The host gets one email for the batch, with no calendar invite; a
+  slot's invite goes out when somebody books it.
+
 **Get to Know UC host reminders and contact:**
 - A cron every 15 minutes emails each host about 24 hours before a slot that has signups:
   who is coming, and a nudge to tell them exactly where to meet and how to find the host

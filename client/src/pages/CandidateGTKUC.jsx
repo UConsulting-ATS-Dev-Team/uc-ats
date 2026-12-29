@@ -5,9 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import AccessControl from '../components/AccessControl';
 import {
   GtkucBookedMeetingCard,
+  GtkucDayFilter,
   GtkucSlotCard,
   GtkucSlotGrid,
   formatSlotDateTime,
+  slotsOnDay,
 } from '../components/GtkucSlotGallery';
 import {
   MODIFY_CUTOFF_HOURS,
@@ -49,6 +51,7 @@ export default function CandidateGTKUC() {
   const [success, setSuccess] = useState('');
   // One booking per cycle: with one, the gallery only comes back to pick a new time.
   const [changingTime, setChangingTime] = useState(false);
+  const [day, setDay] = useState('');
 
   // The mount load and the reload after an action can overlap. Only the newest
   // may write, so a slow earlier answer cannot bring back a booking just moved.
@@ -93,6 +96,11 @@ export default function CandidateGTKUC() {
       slot.remaining > 0 &&
       !(mySignup && isBookedSlot(slot, mySignup))
   );
+
+  // The day picked may have just filled up; fall back to all of them.
+  const onDay = slotsOnDay(availableSlots, day);
+  const shownDay = onDay.length ? day : '';
+  const shownSlots = onDay.length ? onDay : availableSlots;
 
   const clearMessages = () => {
     setError('');
@@ -198,8 +206,10 @@ export default function CandidateGTKUC() {
           </Typography>
         </Box>
       ) : (
+        <>
+        <GtkucDayFilter slots={availableSlots} day={shownDay} onChange={setDay} />
         <GtkucSlotGrid>
-          {availableSlots.map((slot) => (
+          {shownSlots.map((slot) => (
             <GtkucSlotCard
               key={slot.id}
               slot={slot}
@@ -217,6 +227,7 @@ export default function CandidateGTKUC() {
             />
           ))}
         </GtkucSlotGrid>
+        </>
       )}
     </Paper>
   );
