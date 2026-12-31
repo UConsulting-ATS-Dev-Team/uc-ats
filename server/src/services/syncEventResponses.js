@@ -1,30 +1,40 @@
 import prisma from '../prismaClient.js'; 
-import { getResponses } from './google/forms.js'
+import { getResponses, getFormQuestions } from './google/forms.js'
 import { extractFormIdFromUrl } from '../utils/formUtils.js'
+import { formQuestions } from '../utils/eventFormNames.js'
 import { transformEventFormResponse, createDynamicEventMapping } from '../utils/eventDataMapper.js'
 import { sendRSVPConfirmation, sendAttendanceConfirmation, formatEventDate } from './emailNotifications.js'
 import { sendSignupConfirmations } from './eventEmailSettings.js'
+import { findOrCreateEventCandidate } from './eventCandidates.js'
 
 // Whether this sync sends confirmation emails is a switch, not a constant:
 // `sendSignupConfirmations()` (services/eventEmailSettings.js), which an admin
 // flips on the Events page and which is **off by default**.
 //
-// It is off because sign-ups happen on Luma now, and Luma sends its own
-// confirmation and calendar invite the moment somebody registers - an ATS email
-// on top of that is a second message about the same sign-up, arriving up to five
-// minutes later. It is a switch rather than a deletion because this Google Forms
-// path is still here (plan Phase 4 retires it), and a move back should be one
-// toggle rather than a revert.
+// It was turned off while sign-ups ran through Luma, which sent its own. Events
+// are back on Google Forms, so nothing else confirms a sign-up while it is off.
 //
 // The setting is read once per sync run rather than per response, so a whole
 // run agrees with itself about whether it is sending.
 //
 // The member in-app RSVP confirmation (PUT /api/member/events/:eventId/rsvp) is
-// not covered by this switch and still sends: a member who RSVPs in the app
-// never touched Luma, so nobody else has written to them.
+// not covered by this switch and always sends.
+
+// A form's questions, which say which answer is the name. Only a new candidate
+// needs one, so a form whose questions cannot be read still records everybody
+// already known; the rest are counted as errors and retried on the next sync.
+async function readQuestions(formId, newResponses) {
+  if (newResponses.length === 0) return [];
+  try {
+    return formQuestions(await getFormQuestions(formId));
+  } catch (error) {
+    console.error(`Could not read the questions of form ${formId}:`, error.message);
+    return [];
+  }
+}
 
 // Transform event form responses using configuration-based mapping
-function transformEventResponse(response, eventId, formType) {
+function transformEventResponse(response, eventId, formType, questions) {
   try {
     // Try to use configuration-based transformation first
     return transformEventFormResponse(response, formType, eventId);
@@ -32,7 +42,7 @@ function transformEventResponse(response, eventId, formType) {
     console.warn(`Configuration-based transformation failed for ${formType}, falling back to dynamic mapping:`, configError.message);
     
     // Fallback to dynamic mapping if config is missing or incomplete
-    return createDynamicEventMapping(response, eventId, formType);
+    return createDynamicEventMapping(response, eventId, formType, questions);
   }
 }
 
@@ -68,10 +78,12 @@ export async function syncEventAttendance(eventId) {
     console.log(`Fetching responses from attendance form: ${formId}`);
     const responses = await getResponses(formId);
 
-    // Get existing attendance response IDs for this event
+    // Attendance responses already recorded. Looked up by id across every event, not
+    // just this one: responseId is unique, so a form linked on two events (a
+    // copied event keeps its links) belongs to whichever recorded it first.
     const existingResponseIds = new Set(
       (await prisma.eventAttendance.findMany({
-        where: { eventId },
+        where: { responseId: { in: responses.map(r => r.responseId) } },
         select: { responseId: true }
       })).map(r => r.responseId)
     );
@@ -79,6 +91,7 @@ export async function syncEventAttendance(eventId) {
     // Filter out responses that are already processed
     const newResponses = responses.filter(response => !existingResponseIds.has(response.responseId));
     console.log(`Found ${newResponses.length} new attendance responses to process`);
+    const questions = await readQuestions(formId, newResponses);
 
     let successCount = 0;
     let errorCount = 0;
@@ -88,49 +101,18 @@ export async function syncEventAttendance(eventId) {
     for (const response of newResponses) {
       totalProcessed++; // Count every response we attempt to process
       try {
-        const transformedData = transformEventResponse(response, eventId, 'attendance');
+        const transformedData = transformEventResponse(response, eventId, 'attendance', questions);
         
-        // Find or create the candidate
-        let candidate = null;
-        if (transformedData.studentId) {
-          candidate = await prisma.candidate.findUnique({
-            where: { studentId: transformedData.studentId }
-          });
-        }
-        
-        if (!candidate && transformedData.email) {
-          candidate = await prisma.candidate.findUnique({
-            where: { email: transformedData.email }
-          });
-        }
-
-        // Auto-create candidate if not found
+        // UID, then email, then a new candidate (eventCandidates.js).
+        const candidate = await findOrCreateEventCandidate(transformedData);
         if (!candidate) {
-          if (!transformedData.firstName || !transformedData.email) {
-            console.warn(`Missing required candidate information for attendance response: ${JSON.stringify({
-              studentId: transformedData.studentId,
-              email: transformedData.email,
-              firstName: transformedData.firstName,
-              lastName: transformedData.lastName
-            })}`);
-            errorCount++;
-            continue;
-          }
-
-          console.log(`Creating new candidate for attendance response: ${transformedData.firstName} ${transformedData.lastName || '[no last name]'}`);
-          
-          candidate = await prisma.candidate.create({
-            data: {
-              firstName: transformedData.firstName,
-              lastName: transformedData.lastName || '',
-              email: transformedData.email,
-              studentId: transformedData.studentId
-            }
-          });
+          console.warn(`No candidate matches attendance response ${response.responseId}, and it lacks the UID, email or name needed to create one`);
+          errorCount++;
+          continue;
         }
 
         // One attendance row per candidate per event. A second form response,
-        // or a Luma check-in that got there first, already counts.
+        // or a check-in recorded back when events ran on Luma, already counts.
         //
         // A skipped response keeps no row of its own, and a response counts as
         // processed only by the id stored on a row, so this one comes back on
@@ -217,10 +199,12 @@ export async function syncEventRSVP(eventId) {
     console.log(`Fetching responses from RSVP form: ${formId}`);
     const responses = await getResponses(formId);
 
-    // Get existing RSVP response IDs for this event
+    // RSVP responses already recorded. Looked up by id across every event, not
+    // just this one: responseId is unique, so a form linked on two events (a
+    // copied event keeps its links) belongs to whichever recorded it first.
     const existingResponseIds = new Set(
       (await prisma.eventRsvp.findMany({
-        where: { eventId },
+        where: { responseId: { in: responses.map(r => r.responseId) } },
         select: { responseId: true }
       })).map(r => r.responseId)
     );
@@ -228,6 +212,7 @@ export async function syncEventRSVP(eventId) {
     // Filter out responses that are already processed
     const newResponses = responses.filter(response => !existingResponseIds.has(response.responseId));
     console.log(`Found ${newResponses.length} new RSVP responses to process`);
+    const questions = await readQuestions(formId, newResponses);
 
     let successCount = 0;
     let errorCount = 0;
@@ -237,47 +222,14 @@ export async function syncEventRSVP(eventId) {
     for (const response of newResponses) {
       totalProcessed++; // Count every response we attempt to process
       try {
-        const transformedData = transformEventResponse(response, eventId, 'rsvp');
+        const transformedData = transformEventResponse(response, eventId, 'rsvp', questions);
         
-        console.log(`Transformed data for RSVP response:`, JSON.stringify(transformedData, null, 2));
-        
-        // Find or create the candidate
-        let candidate = null;
-        if (transformedData.studentId) {
-          candidate = await prisma.candidate.findUnique({
-            where: { studentId: transformedData.studentId }
-          });
-        }
-        
-        if (!candidate && transformedData.email) {
-          candidate = await prisma.candidate.findUnique({
-            where: { email: transformedData.email }
-          });
-        }
-
-        // Auto-create candidate if not found
+        // UID, then email, then a new candidate (eventCandidates.js).
+        const candidate = await findOrCreateEventCandidate(transformedData);
         if (!candidate) {
-          if (!transformedData.firstName || !transformedData.email) {
-            console.warn(`Missing required candidate information for RSVP response: ${JSON.stringify({
-              studentId: transformedData.studentId,
-              email: transformedData.email,
-              firstName: transformedData.firstName,
-              lastName: transformedData.lastName
-            })}`);
-            errorCount++;
-            continue;
-          }
-
-          console.log(`Creating new candidate for RSVP response: ${transformedData.firstName} ${transformedData.lastName || '[no last name]'}`);
-          
-          candidate = await prisma.candidate.create({
-            data: {
-              firstName: transformedData.firstName,
-              lastName: transformedData.lastName || '',
-              email: transformedData.email,
-              studentId: transformedData.studentId
-            }
-          });
+          console.warn(`No candidate matches RSVP response ${response.responseId}, and it lacks the UID, email or name needed to create one`);
+          errorCount++;
+          continue;
         }
 
         // One RSVP per candidate per event; see the attendance sync above.
@@ -368,10 +320,12 @@ export async function syncMemberEventRSVP(eventId) {
     console.log(`Fetching responses from member RSVP form: ${formId}`);
     const responses = await getResponses(formId);
 
-    // Get existing member RSVP response IDs for this event
+    // Member RSVP responses already recorded. Looked up by id across every event, not
+    // just this one: responseId is unique, so a form linked on two events (a
+    // copied event keeps its links) belongs to whichever recorded it first.
     const existingResponseIds = new Set(
       (await prisma.memberEventRsvp.findMany({
-        where: { eventId },
+        where: { responseId: { in: responses.map(r => r.responseId) } },
         select: { responseId: true }
       })).map(r => r.responseId)
     );
@@ -391,8 +345,6 @@ export async function syncMemberEventRSVP(eventId) {
       try {
         const transformedData = transformEventResponse(response, eventId, 'member-rsvp');
         
-        console.log(`Transformed data for member RSVP response:`, JSON.stringify(transformedData, null, 2));
-        
         // Find the member by student ID or email
         let member = null;
         if (transformedData.studentId) {
@@ -408,7 +360,7 @@ export async function syncMemberEventRSVP(eventId) {
         }
 
         if (!member) {
-          console.warn(`Member not found for RSVP response: studentId=${transformedData.studentId}, email=${transformedData.email}`);
+          console.warn(`Member not found for RSVP response ${response.responseId}`);
           errorCount++;
           continue; // Still count as processed, but as an error
         }
@@ -436,11 +388,9 @@ export async function syncMemberEventRSVP(eventId) {
           }
         });
 
-        // No confirmation email goes out from this form path, for the reason at
-        // the top of this file: whoever ran the sign-up already sent one. A
-        // member who RSVPs in the app (PUT /api/member/events/:eventId/rsvp)
-        // still gets one, with the calendar invite - nothing else sends them
-        // anything, so that one is not a duplicate of Luma's.
+        // No confirmation email goes out from this form path. A member who
+        // RSVPs in the app (PUT /api/member/events/:eventId/rsvp) gets one,
+        // with the calendar invite.
 
         successCount++;
         console.log(`Successfully processed member RSVP response ${transformedData.responseId} for member ${member.id}`);
@@ -489,7 +439,7 @@ export async function syncMemberEventAttendance(eventId) {
 
     const existingResponseIds = new Set(
       (await prisma.memberEventAttendance.findMany({
-        where: { eventId },
+        where: { responseId: { in: responses.map(r => r.responseId) } },
         select: { responseId: true }
       })).map(r => r.responseId).filter(Boolean)
     );
@@ -500,14 +450,13 @@ export async function syncMemberEventAttendance(eventId) {
     let successCount = 0;
     let errorCount = 0;
     let totalProcessed = 0;
+    let skippedCount = 0;
 
     for (const response of newResponses) {
       totalProcessed++;
 
       try {
         const transformedData = transformEventResponse(response, eventId, 'member-attendance');
-        console.log(`Transformed data for member attendance response:`, JSON.stringify(transformedData, null, 2));
-
         let member = null;
         if (transformedData.studentId) {
           member = await prisma.user.findUnique({
@@ -522,8 +471,18 @@ export async function syncMemberEventAttendance(eventId) {
         }
 
         if (!member) {
-          console.warn(`Member not found for attendance response: studentId=${transformedData.studentId}, email=${transformedData.email}`);
+          console.warn(`Member not found for attendance response ${response.responseId}`);
           errorCount++;
+          continue;
+        }
+
+        // Already checked in through this form. Taking the second response too
+        // would swap the stored id back and forth on every sync.
+        const existing = await prisma.memberEventAttendance.findUnique({
+          where: { eventId_memberId: { eventId, memberId: member.id } }
+        });
+        if (existing?.responseId) {
+          skippedCount++;
           continue;
         }
 
@@ -554,82 +513,80 @@ export async function syncMemberEventAttendance(eventId) {
       }
     }
 
-    console.log(`Member attendance sync completed for event ${eventId}: ${totalProcessed} processed, ${errorCount} errors`);
-    return { processed: totalProcessed, errors: errorCount };
+    console.log(`Member attendance sync completed for event ${eventId}: ${totalProcessed} processed, ${skippedCount} already recorded, ${errorCount} errors`);
+    return { processed: totalProcessed, skipped: skippedCount, errors: errorCount };
   } catch (error) {
     console.error(`Error syncing member attendance for event ${eventId}:`, error);
     throw error;
   }
 }
 
-// Sync all event forms (both RSVP and attendance) for all active events
-export async function syncAllEventForms() {
+// The forms an event can carry: the column with the link, the key its counts are
+// reported under, and what reads it.
+const EVENT_FORMS = [
+  { column: 'rsvpForm', key: 'rsvp', sync: syncEventRSVP },
+  { column: 'attendanceForm', key: 'attendance', sync: syncEventAttendance },
+  { column: 'memberRsvpUrl', key: 'memberRsvp', sync: syncMemberEventRSVP },
+  { column: 'memberAttendanceForm', key: 'memberAttendance', sync: syncMemberEventAttendance }
+];
+
+/**
+ * Sync every form of every event, or only of events ending after `endedAfter`.
+ * Each form is read on its own, so a broken RSVP link does not cost the event
+ * its check-ins.
+ */
+export async function syncAllEventForms({ endedAfter } = {}) {
   try {
-    console.log('Starting sync for all event forms...');
-    
-    // Get all events that have form URLs
     const events = await prisma.events.findMany({
       where: {
-        OR: [
-          { rsvpForm: { not: null } },
-          { attendanceForm: { not: null } },
-          { memberRsvpUrl: { not: null } },
-          { memberAttendanceForm: { not: null } }
-        ]
+        OR: EVENT_FORMS.map(({ column }) => ({ [column]: { not: null } })),
+        ...(endedAfter ? { eventEndDate: { gte: endedAfter } } : {})
       }
     });
 
-    console.log(`Found ${events.length} events with forms to sync`);
+    console.log(`Syncing forms for ${events.length} event(s)...`);
 
     const results = [];
-    
     for (const event of events) {
-      try {
-        const eventResult = {
-          eventId: event.id,
-          eventName: event.eventName,
-          rsvp: { processed: 0, errors: 0 },
-          attendance: { processed: 0, errors: 0 },
-          memberRsvp: { processed: 0, errors: 0 },
-          memberAttendance: { processed: 0, errors: 0 }
-        };
-
-        // Sync RSVP if form URL exists
-        if (event.rsvpForm) {
-          eventResult.rsvp = await syncEventRSVP(event.id);
+      const eventResult = { eventId: event.id, eventName: event.eventName };
+      for (const { column, key, sync } of EVENT_FORMS) {
+        eventResult[key] = { processed: 0, errors: 0 };
+        if (!event[column]) continue;
+        try {
+          eventResult[key] = await sync(event.id);
+        } catch (error) {
+          // Already logged by the sync itself.
+          eventResult[key] = { processed: 0, errors: 1, error: error.message };
         }
-
-        // Sync attendance if form URL exists  
-        if (event.attendanceForm) {
-          eventResult.attendance = await syncEventAttendance(event.id);
-        }
-
-        // Sync member RSVP if form URL exists
-        if (event.memberRsvpUrl) {
-          eventResult.memberRsvp = await syncMemberEventRSVP(event.id);
-        }
-
-        // Sync member attendance if form URL exists
-        if (event.memberAttendanceForm) {
-          eventResult.memberAttendance = await syncMemberEventAttendance(event.id);
-        }
-
-        results.push(eventResult);
-      } catch (error) {
-        console.error(`Error syncing event ${event.id}:`, error);
-        results.push({
-          eventId: event.id,
-          eventName: event.eventName,
-          error: error.message
-        });
       }
+      results.push(eventResult);
     }
-
-    console.log('Event form sync complete:', results);
     return results;
-    
   } catch (error) {
     console.error('Error in syncAllEventForms:', error);
     throw error;
+  }
+}
+
+// How long after an event ends the scheduled sync keeps reading its forms, for
+// check-ins filled in late. An admin's Sync still reads an event of any age.
+export const EVENT_SYNC_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+
+let scheduledRunActive = false;
+
+/**
+ * The scheduled sync: events still to come, under way or recently over. A run
+ * slower than the schedule is skipped over rather than overlapped, and nothing
+ * thrown here reaches the cron.
+ */
+export async function runScheduledEventSync(now = new Date()) {
+  if (scheduledRunActive) return null;
+  scheduledRunActive = true;
+  try {
+    return await syncAllEventForms({ endedAfter: new Date(now.getTime() - EVENT_SYNC_GRACE_MS) });
+  } catch {
+    return null; // logged by syncAllEventForms
+  } finally {
+    scheduledRunActive = false;
   }
 }

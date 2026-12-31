@@ -1,8 +1,7 @@
 // Whether the Google Form event sync sends confirmation emails, and nothing
 // else about the sync.
 //
-// The switch (eventEmailSettings.js) is off while sign-ups run through Luma,
-// because Luma emails its own confirmation the moment somebody registers. The
+// The switch (eventEmailSettings.js) is off by default. The
 // rows have to be written either way — a sync that stopped recording RSVPs when
 // the emails were turned off would be a far worse bug than a duplicate email,
 // and nothing else in the suite would catch it.
@@ -16,7 +15,7 @@ vi.mock('../prismaClient.js', () => ({
     eventAttendance: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() }
   }
 }));
-vi.mock('./google/forms.js', () => ({ getResponses: vi.fn() }));
+vi.mock('./google/forms.js', () => ({ getResponses: vi.fn(), getFormQuestions: vi.fn(async () => []) }));
 vi.mock('./emailNotifications.js', () => ({
   sendRSVPConfirmation: vi.fn(() => Promise.resolve({ success: true })),
   sendAttendanceConfirmation: vi.fn(() => Promise.resolve({ success: true })),
@@ -76,7 +75,7 @@ beforeEach(() => {
   prisma.eventAttendance.create.mockResolvedValue({ id: 'att-1' });
 });
 
-describe('with the switch off (Luma is sending them)', () => {
+describe('with the switch off', () => {
   beforeEach(() => sendSignupConfirmations.mockResolvedValue(false));
 
   it('records the RSVP and sends nothing', async () => {
@@ -95,7 +94,7 @@ describe('with the switch off (Luma is sending them)', () => {
   });
 });
 
-describe('with the switch on (back on Google Forms)', () => {
+describe('with the switch on', () => {
   beforeEach(() => sendSignupConfirmations.mockResolvedValue(true));
 
   it('sends the RSVP confirmation, with the event so it carries the calendar invite', async () => {
