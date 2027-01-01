@@ -310,6 +310,20 @@ describe('the address lookup', () => {
     expect(warnedAbout('differing only in case')).toBe(true);
   });
 
+  it.each([
+    ['maria@ucla.edu', 'maria@g.ucla.edu'],
+    ['Maria@g.ucla.edu', 'maria@ucla.edu']
+  ])('files %s on the candidate known as %s', async (applied, known) => {
+    transformFormResponse.mockReturnValue({ ...applicant, email: applied, responseID: 'resp-1' });
+    prisma.candidate.findMany.mockImplementation(async ({ where }) =>
+      (where.email?.equals === known ? [{ ...fromLuma, studentId: '999999999', email: known }] : []));
+
+    await syncFormResponses();
+
+    expect(prisma.candidate.create).not.toHaveBeenCalled();
+    expect(filedAgainst()).toBe(fromLuma.id);
+  });
+
   it('prefers an exact row over the insensitive fallback', async () => {
     noUid();
     byEmail({ id: 'cand-exact', ...applicant });

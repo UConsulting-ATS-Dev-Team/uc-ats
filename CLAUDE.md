@@ -1035,7 +1035,7 @@ The system follows a **recruiting cycle-based workflow**:
   ([eventFormNames.js](server/src/utils/eventFormNames.js)): "First name" and "Last name",
   or one "Name" / "Full name". It is never guessed from the answers. A form with no name
   question cannot create candidates; people already known are still recorded.
-- Member forms match a `User` by UID, then email, and never create one.
+- Member forms match a `User` by UID, then email (same spelling rules), and never create one.
 
 **Luma event sync (retired):**
 - Events ran on Luma for a while and are back on Google Forms. The pages no longer offer
@@ -1115,7 +1115,9 @@ The system follows a **recruiting cycle-based workflow**:
   lowercased and a Google Form answer is stored as typed, so an exact compare makes
   `Maria@ucla.edu` a second person. `Candidate.email` is unique but case-sensitive, so two
   rows differing only in case can both exist and both match: the **oldest wins**, and the
-  collision is logged for someone to merge.
+  collision is logged for someone to merge. The other UCLA spelling (`x@g.ucla.edu` for
+  `x@ucla.edu`) is tried last, so a check-in under one and an application under the other
+  are one person.
 - A candidate found this way is **backfilled, never overwritten**: only fields that are
   empty on the existing row are filled in from the application.
 - **Known hole, and the reason the conflict above is only bad data rather than a leak:**

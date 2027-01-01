@@ -1,5 +1,6 @@
 import prisma from '../prismaClient.js'; 
 import { getResponses, getFormQuestions } from './google/forms.js'
+import { emailVariants } from '../utils/mailingListImport.js'
 import { extractFormIdFromUrl } from '../utils/formUtils.js'
 import { formQuestions } from '../utils/eventFormNames.js'
 import { transformEventFormResponse, createDynamicEventMapping } from '../utils/eventDataMapper.js'
@@ -292,6 +293,22 @@ export async function syncEventRSVP(eventId) {
   }
 }
 
+// The account a member form response belongs to: the UID, then the email in any
+// case and either UCLA spelling, as typed first. Members are never created here.
+async function findMember({ studentId, email }) {
+  if (studentId) {
+    const member = await prisma.user.findUnique({ where: { studentId } });
+    if (member) return member;
+  }
+  for (const spelling of emailVariants(email)) {
+    const member = await prisma.user.findFirst({
+      where: { email: { equals: spelling, mode: 'insensitive' } }
+    });
+    if (member) return member;
+  }
+  return null;
+}
+
 // Sync member RSVP responses for a specific event
 export async function syncMemberEventRSVP(eventId) {
   try {
@@ -345,19 +362,7 @@ export async function syncMemberEventRSVP(eventId) {
       try {
         const transformedData = transformEventResponse(response, eventId, 'member-rsvp');
         
-        // Find the member by student ID or email
-        let member = null;
-        if (transformedData.studentId) {
-          member = await prisma.user.findUnique({
-            where: { studentId: transformedData.studentId }
-          });
-        }
-        
-        if (!member && transformedData.email) {
-          member = await prisma.user.findUnique({
-            where: { email: transformedData.email }
-          });
-        }
+        const member = await findMember(transformedData);
 
         if (!member) {
           console.warn(`Member not found for RSVP response ${response.responseId}`);
@@ -457,18 +462,7 @@ export async function syncMemberEventAttendance(eventId) {
 
       try {
         const transformedData = transformEventResponse(response, eventId, 'member-attendance');
-        let member = null;
-        if (transformedData.studentId) {
-          member = await prisma.user.findUnique({
-            where: { studentId: transformedData.studentId }
-          });
-        }
-
-        if (!member && transformedData.email) {
-          member = await prisma.user.findUnique({
-            where: { email: transformedData.email }
-          });
-        }
+        const member = await findMember(transformedData);
 
         if (!member) {
           console.warn(`Member not found for attendance response ${response.responseId}`);

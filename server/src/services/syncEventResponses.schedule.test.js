@@ -6,7 +6,7 @@ const table = () => ({ findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), 
 vi.mock('../prismaClient.js', () => ({
   default: {
     events: { findMany: vi.fn(), findUnique: vi.fn() },
-    user: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn(), findFirst: vi.fn() },
     eventRsvp: table(),
     eventAttendance: table(),
     memberEventRsvp: table(),
@@ -140,5 +140,26 @@ describe('the form\'s questions', () => {
     await syncAllEventForms();
     expect(prisma.eventRsvp.create).toHaveBeenCalledTimes(1);
     expect(prisma.eventAttendance.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a member who typed the other UCLA spelling', () => {
+  it.each(['memberRsvpUrl', 'memberAttendanceForm'])('is found by email on %s', async (column) => {
+    const event = { id: 'event-1', eventName: 'Retreat', [column]: form(DOOR_ID) };
+    prisma.events.findMany.mockResolvedValue([event]);
+    prisma.events.findUnique.mockResolvedValue(event);
+    prisma.user.findFirst.mockImplementation(async ({ where }) =>
+      (where.email.equals === 'ana@ucla.edu' ? { id: 'member-1' } : null));
+    getResponses.mockResolvedValue([{
+      responseId: 'r1',
+      createTime: '2026-10-08T18:00:00Z',
+      answers: { q1: { textAnswers: { answers: [{ value: 'Ana@g.ucla.edu' }] } } }
+    }]);
+
+    const [result] = await syncAllEventForms();
+
+    expect(result[column === 'memberRsvpUrl' ? 'memberRsvp' : 'memberAttendance']).toMatchObject({ processed: 1, errors: 0 });
+    const write = column === 'memberRsvpUrl' ? prisma.memberEventRsvp.create : prisma.memberEventAttendance.upsert;
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });
