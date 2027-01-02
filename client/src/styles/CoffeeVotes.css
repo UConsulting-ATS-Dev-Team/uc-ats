@@ -49,7 +49,7 @@ div.cv-avatar { display: flex; align-items: center; justify-content: center; bac
 .cv-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .cv-scroll { overflow-x: auto; border: 1px solid var(--border-light); border-radius: 12px; }
 .cv-table { width: 100%; border-collapse: collapse; background: var(--bg-white); }
-.cv-table th, .cv-table td { padding: 11px 14px; border-bottom: 1px solid var(--border-light); text-align: left; vertical-align: middle; font-weight: 500; }
+.cv-table th, .cv-table td { padding: 11px 10px; border-bottom: 1px solid var(--border-light); text-align: left; vertical-align: middle; font-weight: 500; }
 .cv-table thead th { background: var(--bg-gray-light); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cv-table tbody th { font-weight: 600; }
 .cv-table .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -62,8 +62,12 @@ div.cv-avatar { display: flex; align-items: center; justify-content: center; bac
 .cv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .cv-stat { font-size: 26px; font-weight: 700; }
 
+.cv-guide summary { cursor: pointer; font-weight: 600; }
+.cv-trait { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); align-items: end; gap: 10px; margin: 12px 0 0; padding: 12px; border: 1px solid var(--border-light); border-radius: 10px; }
+.cv-trait .cv-field { display: block; width: 100%; margin-top: 4px; }
+
 /* Yes to No, dark to light: a scale, so it reads without colour vision. */
-.cv-votebar { display: flex; width: 170px; height: 22px; border-radius: 5px; overflow: hidden; font-size: 11px; font-weight: 700; }
+.cv-votebar { display: flex; width: 130px; height: 22px; border-radius: 5px; overflow: hidden; font-size: 11px; font-weight: 700; }
 .cv-votebar span { display: flex; align-items: center; justify-content: center; }
 .cv-v-YES { background: #084a7d; color: #ffffff; }
 .cv-v-MAYBE_YES { background: #5ba3e8; color: #042742; }

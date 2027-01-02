@@ -10,7 +10,7 @@ vi.mock('../../utils/lockedRecords.js', () => ({
   sealedApplicationIds: vi.fn(async () => locked.sealed),
 }));
 
-const { assertVotingNotClosed, getCandidateVotes, getResults, hideOpenVotes, memberProgress, reopenVoting, saveSettings, saveVote, votingState } = await import('./voting.js');
+const { assertMayEvaluate, getCandidateVotes, getResults, hideOpenVotes, memberProgress, reopenVoting, saveSettings, saveVote, votingState } = await import('./voting.js');
 
 const NOW = new Date('2027-01-16T03:00:00Z');
 const user = { id: 'u1', role: 'MEMBER' };
@@ -137,15 +137,29 @@ describe('hideOpenVotes', () => {
   });
 });
 
-describe('assertVotingNotClosed', () => {
-  const check = (interviewType) => assertVotingNotClosed({ interviewType, cycleId: 'cycle-1' }, { client, now: NOW });
-  it('stops the older evaluation pages changing a coffee chat vote after closing, and nothing else', async () => {
-    await expect(check('COFFEE_CHAT')).resolves.toBeUndefined();
+describe('assertMayEvaluate', () => {
+  const check = (interviewType = 'COFFEE_CHAT') =>
+    assertMayEvaluate({ id: 'i1', interviewType, cycleId: 'cycle-1' }, 'a1', 'u1', { client, now: NOW });
+
+  it('stops the older evaluation pages changing a coffee chat vote after closing', async () => {
+    await expect(check()).resolves.toBeUndefined();
     voting = settings({ closedAt: NOW });
-    await expect(check('COFFEE_CHAT')).rejects.toMatchObject({ status: 409, code: 'VOTING_CLOSED' });
+    await expect(check()).rejects.toMatchObject({ status: 409, code: 'VOTING_CLOSED' });
+  });
+
+  it('stops a member who is not on the candidate\'s session', async () => {
+    signup = null;
+    await expect(check()).rejects.toMatchObject({ status: 403, code: 'NOT_ON_SESSION' });
+    expect(client.interviewSlotSignup.findFirst.mock.calls[0][0].where).toEqual({
+      applicationId: 'a1', status: 'CONFIRMED', slot: { interviewId: 'i1', assignments: { some: { userId: 'u1', removedAt: null } } },
+    });
+  });
+
+  it('leaves other rounds, and coffee chats without voting set up, alone', async () => {
+    signup = null;
     await expect(check('FINAL_ROUND')).resolves.toBeUndefined();
     voting = null;
-    await expect(check('COFFEE_CHAT')).resolves.toBeUndefined();
+    await expect(check()).resolves.toBeUndefined();
   });
 });
 
@@ -153,7 +167,16 @@ describe('settings', () => {
   it('checks the numbers and keeps a renamed trait\'s key', async () => {
     await expect(saveSettings({ client, user, input: { starsPerMember: -1 }, now: NOW })).rejects.toMatchObject({ status: 400 });
     const saved = await saveSettings({ client, user, input: { rubric: [{ key: 'communication', label: 'Speaking' }, { label: 'Team Fit' }, { label: 'Team fit' }] }, now: NOW });
-    expect(saved.rubric).toEqual([{ key: 'communication', label: 'Speaking' }, { key: 'team_fit', label: 'Team Fit' }, { key: 'team_fit_2', label: 'Team fit' }]);
+    expect(saved.rubric.map(({ key, label }) => [key, label])).toEqual([['communication', 'Speaking'], ['team_fit', 'Team Fit'], ['team_fit_2', 'Team fit']]);
+  });
+
+  it('keeps what a trait asks, its weight and whether it settles close calls', async () => {
+    const full = { key: 'a', label: 'A', weight: 6, ask: 'Why?', low: 'Vague', high: 'Clear', tieBreak: true };
+    const saved = await saveSettings({ client, user, input: { rubric: [full, { label: 'B', junk: 1 }] }, now: NOW });
+    expect(saved.rubric).toEqual([full, { key: 'b', label: 'B', weight: 1, ask: '', low: '', high: '', tieBreak: false }]);
+    for (const weight of [0, 21, 1.5, '6']) {
+      await expect(saveSettings({ client, user, input: { rubric: [{ label: 'A', weight }] }, now: NOW })).rejects.toMatchObject({ status: 400 });
+    }
   });
 
   it('gives a new closing time its own last reminder', async () => {

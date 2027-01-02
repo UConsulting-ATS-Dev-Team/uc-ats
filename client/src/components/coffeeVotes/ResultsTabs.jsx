@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { SORTS, VOTES, deliberationColumns, plural, rankCandidates } from '../../utils/coffeeVotes';
+import { SORTS, VOTES, deliberationColumns, plural, rankCandidates, rubricMax } from '../../utils/coffeeVotes';
 
 const candidateLink = (row) => <Link to={`/coffee-chat-voting/candidate/${row.applicationId}`} style={{ fontWeight: 600 }}>{row.name}</Link>;
-const shown = (row, by) => (row[by] === null ? 'No votes' : by === 'average' ? row.average.toFixed(2) : by === 'cumulative' ? row.cumulative.toFixed(1) : String(row.total));
+const shown = (row, by) => (row[by] === null ? (by === 'rubricTotal' ? 'No scores' : 'No votes') : by === 'average' ? row.average.toFixed(2) : by === 'cumulative' ? row.cumulative.toFixed(1) : by === 'rubricTotal' ? row.rubricTotal.toFixed(1) : String(row.total));
 
 export const DECISIONS = [
   { value: 'yes', label: 'Yes' }, { value: 'maybe_yes', label: 'Maybe-Yes' }, { value: 'maybe_no', label: 'Maybe-No' }, { value: 'no', label: 'No' },
@@ -58,6 +58,7 @@ export function DeliberationTab({ results, by, onSort, busy, onSpots, onDiscuss,
   const { above, discuss, below } = useMemo(
     () => deliberationColumns(candidates, { by, spots: settings.spots, overrides: discussion }), [candidates, by, settings.spots, discussion]);
   const left = Math.max(0, settings.spots - above.length);
+  const closeCall = settings.rubric.filter((trait) => trait.tieBreak).map((trait) => trait.label).join(' and ');
   const column = (title, rows, { discussing = false } = {}) => (
     <section aria-label={title} className={`cv-card${discussing ? ' cv-discuss' : ''}`}>
       <h2>{title} ({rows.length})</h2>
@@ -66,7 +67,7 @@ export function DeliberationTab({ results, by, onSort, busy, onSpots, onDiscuss,
           <span className="cv-muted">{row.rank}</span>
           <div style={{ minWidth: 0 }}>{candidateLink(row)}
             <div className="cv-muted cv-small">{shown(row, by)}{by === 'average' ? '' : ' points'}, {plural(row.voters, 'vote')}</div>
-            {discussing && <div className="cv-small">{row.reasons.join('. ')}</div>}
+            {discussing && <div className="cv-small">{row.reasons.join('. ')}{row.tieBreak !== null && closeCall && `. Close call score ${row.tieBreak.toFixed(1)} of 5`}</div>}
           </div>
           <button type="button" className="cv-btn cv-btn--small" disabled={busy} onClick={() => onDiscuss(row.applicationId, !discussing)}
             aria-label={discussing ? `Remove ${row.name} from discussion` : `Discuss ${row.name}`}>{discussing ? 'Remove' : 'Discuss'}</button>
@@ -91,7 +92,7 @@ export function DeliberationTab({ results, by, onSort, busy, onSpots, onDiscuss,
         </div>
         <SortPicker by={by} onChange={onSort} />
       </div>
-      <p className="cv-muted">These lists are a starting point. Nobody advances or is cut until recruitment records a decision.</p>
+      <p className="cv-muted">These lists are a starting point. Nobody advances or is cut until recruitment records a decision.{closeCall && ` The close call score is the average on ${closeCall}.`}</p>
       <div className="cv-columns">
         {column('Above the line', above)}
         {column('To discuss', discuss, { discussing: true })}
@@ -113,7 +114,7 @@ export function RankingTab({ results, by, onSort, busy, onDecide }) {
         <input type="search" className="cv-field" aria-label="Search candidates" placeholder="Search by name" value={query} onChange={(event) => setQuery(event.target.value)} />
       </div>
       <div className="cv-scroll"><table className="cv-table">
-        <thead><tr><th scope="col">Rank</th><th scope="col">Candidate</th><th scope="col">Votes</th><th scope="col" className="num">Average</th><th scope="col" className="num">Points</th><th scope="col" className="num">Resume round</th><th scope="col" className="num">Cumulative</th><th scope="col" className="num">Rubric</th><th scope="col" className="num">Stars</th><th scope="col">Decision</th></tr></thead>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Candidate</th><th scope="col">Votes</th><th scope="col" className="num">Average</th><th scope="col" className="num">Points</th><th scope="col" className="num">Resume round</th><th scope="col" className="num">Cumulative</th><th scope="col" className="num">Rubric / {rubricMax(results.settings.rubric)}</th><th scope="col" className="num">Stars</th><th scope="col">Decision</th></tr></thead>
         <tbody>{rows.map((row) => (
           <tr key={row.applicationId}>
             <td>{row.rank}</td>
@@ -122,14 +123,14 @@ export function RankingTab({ results, by, onSort, busy, onDecide }) {
             {cell(row, 'average')}{cell(row, 'total')}
             <td className="num">{row.resumeScore.toFixed(1)}</td>
             {cell(row, 'cumulative')}
-            <td className="num">{row.rubricAverage?.toFixed(1) ?? '-'}</td><td className="num">{row.stars}</td>
+            {cell(row, 'rubricTotal')}<td className="num">{row.stars}</td>
             <td><DecisionSelect row={row} disabled={busy} onDecide={onDecide} /></td>
           </tr>
         ))}</tbody>
       </table></div>
       <div className="cv-group cv-muted cv-small" style={{ gap: 16 }}>
         {VOTES.map(({ value, label, points }) => <span key={value}><span className={`cv-key cv-v-${value}`} />{label} {points}</span>)}
-        <span>Cumulative is coffee chat points plus the resume round score. Ties go to the higher average.</span>
+        <span>Cumulative is coffee chat points plus the resume round score. Ties go to the higher average, then the close call traits.</span>
       </div>
     </div>
   );

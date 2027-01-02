@@ -4,7 +4,7 @@ import AccessControl from '../components/AccessControl';
 import CandidateAvatar from '../components/CandidateAvatar';
 import { DecisionSelect } from '../components/coffeeVotes/ResultsTabs';
 import StarIcon from '../components/coffeeVotes/StarIcon';
-import { VOTES, coffeeVotesApi as api, errorText, plural, voteLabel } from '../utils/coffeeVotes';
+import { VOTES, coffeeVotesApi as api, errorText, plural, rubricMax, rubricText, voteLabel } from '../utils/coffeeVotes';
 import '../styles/CoffeeVotes.css';
 
 // Every coffee chat vote for one candidate, once voting has closed. Admins, and
@@ -46,7 +46,7 @@ function CandidatePage() {
     ...(candidate.cumulative === undefined ? [] : [['Cumulative total', candidate.cumulative.toFixed(1), `${candidate.resumeScore.toFixed(1)} from the resume round`]]),
     ['Members who voted', candidate.voters, VOTES.filter(({ value }) => candidate.counts[value]).map(({ value, label }) => `${candidate.counts[value]} ${label}`).join(', ')],
     ['Stood out', candidate.stars, `${candidate.stars === 1 ? 'member' : 'members'} gave a star`],
-    ['Rubric', candidate.rubricAverage?.toFixed(1) ?? '-', 'average out of 5'],
+    ['Rubric total', candidate.rubricTotal?.toFixed(1) ?? '-', `out of ${rubricMax(settings.rubric)}`],
   ];
 
   return (
@@ -71,7 +71,7 @@ function CandidatePage() {
             <tbody>{votes.map((entry) => (
               <tr key={entry.memberId}><th scope="row">{entry.member}</th><td>{voteLabel(entry.vote)}</td>
                 <td>{entry.tags.join(', ')}{entry.note && <div className="cv-muted cv-small">{entry.note}</div>}</td>
-                <td>{settings.rubric.map(({ key }) => entry.rubric[key] ?? '-').join(', ')}</td>
+                <td>{rubricText(settings.rubric, entry.rubric)}{Object.keys(entry.rubric).length > 0 && <div className="cv-muted cv-small">{settings.rubric.map(({ key }) => entry.rubric[key] ?? '-').join(', ')}</div>}</td>
                 <td>{entry.starred && <span role="img" aria-label="Yes"><StarIcon filled /></span>}</td></tr>
             ))}</tbody>
           </table></div>
@@ -83,7 +83,7 @@ function CandidatePage() {
             {candidate.tags.map(({ tag, count }) => <div key={tag} className="cv-line"><span>{tag}</span><strong>{plural(count, 'member')}</strong></div>)}
           </section>
           <section className="cv-card"><h2>Rubric averages</h2>
-            {candidate.traits.map(({ key, label, average }) => <div key={key} className="cv-line"><span>{label}</span><strong>{average?.toFixed(1) ?? '-'}</strong></div>)}
+            {candidate.traits.map(({ key, label, weight, average }) => <div key={key} className="cv-line"><span>{label}{weight > 1 && ` ×${weight}`}</span><strong>{average?.toFixed(1) ?? '-'}</strong></div>)}
           </section>
         </aside>
       </div>

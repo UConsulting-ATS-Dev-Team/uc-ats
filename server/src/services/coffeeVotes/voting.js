@@ -22,7 +22,8 @@ import { isOwnApplication, sealedApplicationIds } from '../../utils/lockedRecord
 import { buildSchedule, pairsMet, parsePair, tableCount } from './rotation.js';
 import { isVote, summarizeVotes } from './scoring.js';
 
-// Placeholders until recruitment's trait survey is in. Both are edited in Settings.
+// Placeholders. The real rubric is entered in Settings and never in this file:
+// the repository is public and applicants should not read what is scored.
 export const DEFAULT_TAGS = Object.freeze(['Curious', 'Good listener', 'Thoughtful', 'Prepared', 'Team player', 'Confident']);
 export const DEFAULT_RUBRIC = Object.freeze([
   { key: 'communication', label: 'Communication' },
@@ -374,11 +375,14 @@ function cleanSettings(input) {
     data.rubric = input.rubric.slice(0, 8).map((trait) => {
       const label = String(trait?.label ?? '').trim().slice(0, 60);
       if (!label) throw fail(400, 'Every rubric trait needs a name');
+      const weight = trait.weight ?? 1;
+      if (!Number.isInteger(weight) || weight < 1 || weight > 20) throw fail(400, 'Rubric weights go from 1 to 20');
       // A renamed trait keeps its key, and so the scores already given to it.
       let key = String(trait.key || label).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'trait';
       while (seen.has(key)) key += '_2';
       seen.add(key);
-      return { key, label };
+      const text = (field) => String(trait[field] ?? '').trim().slice(0, 300);
+      return { key, label, weight, ask: text('ask'), low: text('low'), high: text('high'), tieBreak: Boolean(trait.tieBreak) };
     });
   }
   return data;
@@ -547,12 +551,20 @@ export async function setDiscussion({ client = prisma, applicationId, include, n
 }
 
 /**
- * For the older evaluation routes: refuses a coffee chat evaluation once voting
- * has closed, so a result cannot change under deliberations.
+ * For the older evaluation routes, whose coffee chat evaluations count as votes
+ * here. Once voting is set up they follow its rules: nothing changes after it
+ * closes, and only somebody on the candidate's session may evaluate them.
  */
-export async function assertVotingNotClosed(interview, { client = prisma, now = new Date() } = {}) {
+export async function assertMayEvaluate(interview, applicationId, userId, { client = prisma, now = new Date() } = {}) {
   if (interview.interviewType !== 'COFFEE_CHAT') return;
-  if (votingState(await loadVoting(client, interview.cycleId), now) === 'CLOSED') throw fail(409, 'Voting has closed', 'VOTING_CLOSED');
+  const state = votingState(await loadVoting(client, interview.cycleId), now);
+  if (state === 'NOT_SET_UP') return;
+  if (state === 'CLOSED') throw fail(409, 'Voting has closed', 'VOTING_CLOSED');
+  const signup = await client.interviewSlotSignup.findFirst({
+    where: { applicationId, status: 'CONFIRMED', slot: { interviewId: interview.id, assignments: { some: { userId, removedAt: null } } } },
+    select: { id: true },
+  });
+  if (!signup) throw fail(403, 'You can vote on candidates in a session you are on', 'NOT_ON_SESSION');
 }
 
 /**

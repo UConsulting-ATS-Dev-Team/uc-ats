@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { plural } from '../../utils/coffeeVotes';
+import RubricGuide from './RubricGuide';
 import VoteCard from './VoteCard';
 
 const roundKey = (slotId) => `coffee-round:${slotId}`;
@@ -57,6 +58,7 @@ export default function VoteView({ session, settings, entryOf, starsLeft, open, 
       {session.tables > 0 && !table && <p className="cv-card">Pick the number on your table to see who is coming. You only do this once.</p>}
       {table && session.tables > 0 && rounds === 0 && <p className="cv-card">No pairs come to table {table}. Check the number on your table.</p>}
 
+      {people.length > 0 && <RubricGuide rubric={settings.rubric} />}
       <div className="cv-pairs">
         {pairs.map((pair, index) => pair && (
           <section key={`${index}:${pair.label}`} aria-label={`Pair ${pair.name}`} className="cv-card cv-stack" style={{ gap: 12 }}>

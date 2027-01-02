@@ -14,15 +14,21 @@ describe('summarizeVotes', () => {
     expect(result).toMatchObject({ voters: 1, total: 4, average: 4, stars: 1, tags: [{ tag: 'Curious', count: 2 }, { tag: 'Prepared', count: 1 }] });
   });
 
-  it('averages each trait over the members who scored it, then the traits', () => {
-    const rubric = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }];
+  const rubric = [{ key: 'a', label: 'A', weight: 6, tieBreak: true }, { key: 'b', label: 'B', weight: 4 }];
+
+  it('weighs each trait average and adds them up', () => {
     const result = summarizeVotes([vote('YES', { rubric: { a: 5, b: 2 } }), vote('NO', { rubric: { a: 4, old: 1 } })], { rubric });
-    expect(result.traits.map((trait) => trait.average)).toEqual([4.5, 2, null]);
-    expect(result.rubricAverage).toBe(3.3);
+    expect(result.traits.map((trait) => trait.average)).toEqual([4.5, 2]);
+    expect(result).toMatchObject({ rubricTotal: 35, tieBreak: 4.5 });
+    expect(summarizeVotes([vote('YES', { rubric: { a: 5, b: 5 } })], { rubric }).rubricTotal).toBe(50);
+  });
+
+  it('scales past a trait nobody scored instead of counting it as zero', () => {
+    expect(summarizeVotes([vote('YES', { rubric: { b: 3 } })], { rubric })).toMatchObject({ rubricTotal: 30, tieBreak: null });
   });
 
   it('has no average when nobody voted', () => {
-    expect(summarizeVotes([])).toMatchObject({ average: null, voters: 0, total: 0, rubricAverage: null });
+    expect(summarizeVotes([])).toMatchObject({ average: null, voters: 0, total: 0, rubricTotal: null, tieBreak: null });
     expect(isVote('UNSURE')).toBe(false);
     expect(isVote('toString')).toBe(false);
   });

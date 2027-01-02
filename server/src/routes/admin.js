@@ -3,7 +3,7 @@ import {
   readFirstRoundEvaluation,
   saveInterviewEvaluation
 } from '../services/interviewEvaluations.js';
-import { assertVotingNotClosed, hideOpenVotes } from '../services/coffeeVotes/voting.js';
+import { assertMayEvaluate, hideOpenVotes } from '../services/coffeeVotes/voting.js';
 import multer from 'multer';
 import prisma from '../prismaClient.js';
 import { saveSharedQuestions } from '../services/sharedQuestions.js';
@@ -3508,7 +3508,7 @@ router.post('/interviews/:id/evaluations', async (req, res) => {
     }
     
     // First round evaluations live in their own table; the service picks it.
-    await assertVotingNotClosed(interview);
+    await assertMayEvaluate(interview, applicationId, evaluatorId);
     const evaluation = await saveInterviewEvaluation(prisma, { interview, applicationId, evaluatorId, body: req.body });
 
     // Rubric scores belong to the standard table only. No page sends them any more.

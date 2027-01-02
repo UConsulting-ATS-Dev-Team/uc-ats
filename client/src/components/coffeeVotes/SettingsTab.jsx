@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { formatWhen } from '../../utils/coffeeVotes';
+import { formatWhen, parseRubric, rubricMax } from '../../utils/coffeeVotes';
+
+const MAX_TRAITS = 8;
+const TRAIT_TEXT = [['label', 'Trait'], ['ask', 'What to ask'], ['low', 'A 1 looks like'], ['high', 'A 5 looks like']];
 
 const pad = (n) => String(n).padStart(2, '0');
 /** A stored time as the value of a datetime-local box, in the viewer's own time zone. */
@@ -17,6 +20,20 @@ export default function SettingsTab({ settings, busy, run, api }) {
   }));
   const [confirming, setConfirming] = useState(false);
   const set = (patch) => setForm({ ...form, ...patch });
+  const [pasting, setPasting] = useState(false);
+  const [pasteError, setPasteError] = useState('');
+  const setTrait = (index, patch) => set({ rubric: form.rubric.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+  const paste = (event) => {
+    event.preventDefault();
+    const rubric = parseRubric(event.clipboardData.getData('text'));
+    if (rubric.length === 0 || rubric.length > MAX_TRAITS) {
+      setPasteError(`Paste between 1 and ${MAX_TRAITS} rows. That was ${rubric.length}.`);
+      return;
+    }
+    set({ rubric });
+    setPasting(false);
+    setPasteError('');
+  };
   const isNew = settings.state === 'NOT_SET_UP';
 
   const save = (event) => {
@@ -26,7 +43,7 @@ export default function SettingsTab({ settings, busy, run, api }) {
       starsPerMember: Number(form.starsPerMember), spots: Number(form.spots), rounds: Number(form.rounds),
       // Only when changed: a new closing time earns a new reminder.
       ...(form.closesAt !== toLocalInput(settings.closesAt) ? { closesAt } : {}),
-      tags: form.tags.split(','), rubric: form.rubric, remindersEnabled: form.remindersEnabled,
+      tags: form.tags.split(','), rubric: form.rubric.map((trait) => ({ ...trait, weight: Number(trait.weight ?? 1) })), remindersEnabled: form.remindersEnabled,
     }));
   };
   const number = (key, label, help, min, max) => (
@@ -64,15 +81,35 @@ export default function SettingsTab({ settings, busy, run, api }) {
         <label><strong>Tags</strong><div className="cv-muted cv-small">Separate them with commas.</div>
           <input className="cv-field" value={form.tags} onChange={(event) => set({ tags: event.target.value })} style={{ width: '100%', marginTop: 4 }} />
         </label>
-        <div role="group" aria-label="Rubric traits"><strong>Rubric traits</strong><div className="cv-muted cv-small">Members score each one from 1 to 5. Renaming a trait keeps its scores; removing one hides them.</div>
+        <div role="group" aria-label="Rubric traits">
+          <strong>Rubric, out of {rubricMax(form.rubric.map((trait) => ({ weight: Number(trait.weight) || 0 })))}</strong>
+          <div className="cv-muted cv-small">Members score each trait from 1 to 5, and the weight multiplies it. Renaming a trait keeps its scores; removing one hides them. Only members and admins see this.</div>
           {form.rubric.map((trait, index) => (
-            <div key={index} className="cv-group" style={{ marginTop: 8 }}>
-              <input className="cv-field" required maxLength={60} aria-label={`Trait ${index + 1}`} value={trait.label}
-                onChange={(event) => set({ rubric: form.rubric.map((row, i) => (i === index ? { ...row, label: event.target.value } : row)) })} />
-              <button type="button" className="cv-link" onClick={() => set({ rubric: form.rubric.filter((_, i) => i !== index) })}>Remove</button>
-            </div>
+            <fieldset key={index} className="cv-trait">
+              <legend className="cv-small">Trait {index + 1}</legend>
+              {TRAIT_TEXT.map(([field, label]) => (
+                <label key={field} className="cv-small">{label}
+                  <input className="cv-field" required={field === 'label'} maxLength={field === 'label' ? 60 : 300} value={trait[field] ?? ''} onChange={(event) => setTrait(index, { [field]: event.target.value })} />
+                </label>
+              ))}
+              <label className="cv-small">Weight
+                <input className="cv-field" type="number" required min={1} max={20} value={trait.weight ?? 1} onChange={(event) => setTrait(index, { weight: event.target.value })} />
+              </label>
+              <label className="cv-group cv-small"><input type="checkbox" checked={Boolean(trait.tieBreak)} onChange={(event) => setTrait(index, { tieBreak: event.target.checked })} />Settles close calls</label>
+              <button type="button" className="cv-link" aria-label={`Remove trait ${index + 1}`} onClick={() => set({ rubric: form.rubric.filter((_, i) => i !== index) })}>Remove</button>
+            </fieldset>
           ))}
-          {form.rubric.length < 8 && <button type="button" className="cv-link" style={{ marginTop: 10 }} onClick={() => set({ rubric: [...form.rubric, { label: '' }] })}>+ Add a trait</button>}
+          <div className="cv-group" style={{ marginTop: 10, gap: 18 }}>
+            {form.rubric.length < MAX_TRAITS && <button type="button" className="cv-link" onClick={() => set({ rubric: [...form.rubric, { label: '', weight: 1 }] })}>+ Add a trait</button>}
+            <button type="button" className="cv-link" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste from a spreadsheet</button>
+          </div>
+          {pasting && (
+            <label className="cv-small" style={{ display: 'block', marginTop: 10 }}>
+              Copy the rows with these columns in order and paste them here: trait, what to ask, what a 1 looks like, what a 5 looks like, weight, and yes if it settles close calls. They replace the traits above, and nothing is saved until you save.
+              <textarea className="cv-field" rows={3} value="" onChange={() => {}} onPaste={paste} />
+            </label>
+          )}
+          {pasteError && <p role="alert" className="cv-error">{pasteError}</p>}
         </div>
         <label className="cv-group"><input type="checkbox" checked={form.remindersEnabled} onChange={(event) => set({ remindersEnabled: event.target.checked })} />
           Email members when the last session ends, and an hour before closing if they are missing votes

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deliberationColumns, discussReasons, pairName, rankCandidates } from './coffeeVotes';
+import { deliberationColumns, discussReasons, pairName, rankCandidates, rubricText } from './coffeeVotes';
 
 const person = (name, average, extra = {}) => ({
   applicationId: name, name, average, total: 40, cumulative: 50, voters: 10, stars: 0, counts: { YES: 5, MAYBE_YES: 5, MAYBE_NO: 0, NO: 0 }, ...extra,
@@ -11,6 +11,16 @@ describe('rankCandidates', () => {
     expect(rankCandidates(rows, 'total').map((row) => row.name)).toEqual(['High', 'Low', 'None']);
     expect(rankCandidates(rows, 'cumulative').at(-1).name).toBe('None');
   });
+});
+
+it('settles equal averages on the close call traits before points', () => {
+  const rows = [person('More points', 3, { total: 42, tieBreak: 3 }), person('Stronger traits', 3, { total: 36, tieBreak: 4.5 })];
+  expect(rankCandidates(rows).map((row) => row.name)).toEqual(['Stronger traits', 'More points']);
+});
+
+it('totals one member\'s rubric only once every trait is scored', () => {
+  const rubric = [{ key: 'a', weight: 6 }, { key: 'b', weight: 4 }];
+  expect([{}, { a: 5 }, { a: 5, b: 2 }].map((scores) => rubricText(rubric, scores))).toEqual(['', '1 of 2 scored', '38 / 50']);
 });
 
 describe('discussReasons', () => {

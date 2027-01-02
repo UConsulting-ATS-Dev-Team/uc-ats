@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import CandidateAvatar from '../CandidateAvatar';
-import { VOTES } from '../../utils/coffeeVotes';
+import { VOTES, rubricText } from '../../utils/coffeeVotes';
 import StarIcon from './StarIcon';
 
 const NOTE_SAVE_MS = 700;
@@ -27,7 +27,7 @@ function NoteBox({ name, note, disabled, onSave }) {
     pending.current = { value, timer: setTimeout(flush, NOTE_SAVE_MS) };
   };
   return (
-    <textarea className="cv-field" rows={3} maxLength={2000} aria-label={`Note about ${name}`} placeholder="Write a short note"
+    <textarea className="cv-field" rows={3} maxLength={2000} aria-label={`Note about ${name}`} placeholder="One real example for each score"
       value={text} disabled={disabled} onChange={(event) => change(event.target.value)} onBlur={flush} />
   );
 }
@@ -70,10 +70,10 @@ export default function VoteCard({ candidate, entry, settings, starsLeft, disabl
       )}
       {settings.rubric.length > 0 && (
         <div>
-          <h3>Rubric, 1 low to 5 high</h3>
-          {settings.rubric.map(({ key, label }) => (
+          <h3 className="cv-line" style={{ padding: 0 }}><span>Rubric, 1 low to 5 high</span><span style={{ whiteSpace: 'nowrap' }}>{rubricText(settings.rubric, entry.rubric)}</span></h3>
+          {settings.rubric.map(({ key, label, weight = 1 }) => (
             <div key={key} role="group" aria-label={`${label} for ${candidate.name}`}>
-              <div className="cv-muted cv-small" style={{ marginBottom: 4 }}>{label}</div>
+              <div className="cv-muted cv-small" style={{ marginBottom: 4 }}>{label}{weight > 1 && ` ×${weight}`}</div>
               <div className="cv-scale">
                 {[1, 2, 3, 4, 5].map((score) => (
                   <button key={score} type="button" className="cv-btn" aria-pressed={entry.rubric[key] === score} disabled={disabled}

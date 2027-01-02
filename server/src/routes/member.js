@@ -3,7 +3,7 @@ import {
   readFirstRoundEvaluation,
   saveInterviewEvaluation
 } from '../services/interviewEvaluations.js';
-import { assertVotingNotClosed } from '../services/coffeeVotes/voting.js';
+import { assertMayEvaluate } from '../services/coffeeVotes/voting.js';
 import multer from 'multer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1679,7 +1679,7 @@ router.post('/evaluations', requireAuth, async (req, res) => {
     }
     
     // First round evaluations live in their own table; the service picks it.
-    await assertVotingNotClosed(interview);
+    await assertMayEvaluate(interview, applicationId, evaluatorId);
     res.json(await saveInterviewEvaluation(prisma, { interview, applicationId, evaluatorId, body: req.body }));
   } catch (error) {
     if (error.status) return res.status(error.status).json({ error: error.message, code: error.code });

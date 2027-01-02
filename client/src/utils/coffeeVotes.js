@@ -40,6 +40,7 @@ export const SORTS = Object.freeze([
   { key: 'average', label: 'Average vote' },
   { key: 'total', label: 'Total points' },
   { key: 'cumulative', label: 'Cumulative total' },
+  { key: 'rubricTotal', label: 'Rubric total' },
 ]);
 
 /** The ↑/↓ name for a label, as the server writes it (services/coffeeVotes/rotation.js). */
@@ -52,12 +53,43 @@ export const formatWhen = (value) =>
 
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** Highest first. Ties go to the higher average, then more points. No votes ranks last. */
+export const rubricMax = (rubric) => rubric.reduce((sum, { weight = 1 }) => sum + weight * 5, 0);
+
+/** One member's weighted total, or null until every trait has a score. */
+export function rubricTotal(rubric, scores) {
+  if (rubric.length === 0 || rubric.some(({ key }) => !scores[key])) return null;
+  return rubric.reduce((sum, { key, weight = 1 }) => sum + scores[key] * weight, 0);
+}
+
+/** "78 / 100", "2 of 5 scored", or nothing when no trait has a score. */
+export function rubricText(rubric, scores) {
+  const count = rubric.filter(({ key }) => scores[key]).length;
+  if (count === 0) return '';
+  const total = rubricTotal(rubric, scores);
+  return total === null ? `${count} of ${rubric.length} scored` : `${total} / ${rubricMax(rubric)}`;
+}
+
+/**
+ * Rows copied from a spreadsheet as rubric traits: trait, ask, a 1, a 5, weight,
+ * and "yes" for a trait that settles close calls. A heading row is skipped.
+ */
+export function parseRubric(text) {
+  return text.split(/\r?\n/).map((line) => line.split('\t').map((cell) => cell.trim()))
+    .filter(([label, ask]) => label && !(/^trait$/i.test(label) && /^ask$/i.test(ask ?? '')))
+    .map(([label, ask = '', low = '', high = '', weight = '', tieBreak = '']) => ({
+      label, ask, low, high, weight: Number(weight.replace(/^[×x]/i, '')) || 1, tieBreak: /^y/i.test(tieBreak),
+    }));
+}
+
+/**
+ * Highest first. A tie goes to the higher average vote, then to the traits set to
+ * settle close calls, then to more points. No votes ranks last.
+ */
 export function rankCandidates(candidates, by = 'average') {
   return [...candidates]
     .sort((a, b) =>
       (b.voters > 0) - (a.voters > 0) || (b[by] ?? -1) - (a[by] ?? -1) ||
-      (b.average ?? -1) - (a.average ?? -1) || b.total - a.total || a.name.localeCompare(b.name))
+      (b.average ?? -1) - (a.average ?? -1) || (b.tieBreak ?? -1) - (a.tieBreak ?? -1) || b.total - a.total || a.name.localeCompare(b.name))
     .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
 }
 

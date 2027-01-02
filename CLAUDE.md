@@ -776,7 +776,12 @@ The system follows a **recruiting cycle-based workflow**:
   behave as before. A `closesAt` that has passed closes voting without a job running.
 - **Nobody, admins included, is shown another member's vote while voting is open.** Any route
   that returns coffee chat `InterviewEvaluation`s must pass them through `hideOpenVotes()`.
-  After closing, `assertVotingNotClosed()` keeps the older evaluation pages from changing one.
+  The older evaluation pages go through `assertMayEvaluate()`: nothing changes after closing, and
+  only somebody on the candidate's session may evaluate them.
+- The rubric (what to ask, what a 1 and a 5 look like, weights, which traits settle close calls)
+  is entered in Settings and stored in `CoffeeChatVoting.rubric`. **Never put the real one in this
+  repository: it is public.** The total is each trait's average times its weight. It can be ranked
+  on but adds nothing to the vote points.
 - A no-show is taken out of their pair (`groupLabel` null), which stops asking members for a
   vote on them. Votes already given still count.
 - Cumulative is coffee chat points plus the Resume Review overall (document averages plus

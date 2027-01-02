@@ -19,11 +19,12 @@ export function summarizeVotes(votes, { rubric = [], resumeScore = null } = {}) 
   cast.forEach((entry) => { counts[entry.vote] += 1; });
   const total = cast.reduce((sum, entry) => sum + VOTE_POINTS[entry.vote], 0);
 
-  const traits = rubric.map(({ key, label }) => {
-    const scores = votes.map((entry) => entry.rubric?.[key]).filter(Number.isInteger);
-    return { key, label, average: scores.length ? round(mean(scores), 1) : null };
-  });
-  const scored = traits.map((trait) => trait.average).filter((value) => value !== null);
+  const traits = rubric.map(({ key, label, weight = 1, tieBreak = false }) => ({
+    key, label, weight, tieBreak, mean: mean(votes.map((entry) => entry.rubric?.[key]).filter(Number.isInteger)),
+  }));
+  const scored = traits.filter((trait) => trait.mean !== null);
+  const weightOf = (list) => list.reduce((sum, trait) => sum + trait.weight, 0);
+  const tieBreakers = scored.filter((trait) => trait.tieBreak);
   const tagCounts = new Map();
   votes.forEach((entry) => (entry.tags ?? []).forEach((tag) => tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)));
 
@@ -35,8 +36,14 @@ export function summarizeVotes(votes, { rubric = [], resumeScore = null } = {}) 
     resumeScore,
     cumulative: round(total + (resumeScore ?? 0), 1),
     stars: votes.filter((entry) => entry.starred).length,
-    rubricAverage: scored.length ? round(mean(scored), 1) : null,
-    traits,
+    // Out of 5 x every weight. A trait nobody scored is left out and the rest
+    // scaled up, rather than counting as zero.
+    rubricTotal: scored.length
+      ? round((scored.reduce((sum, trait) => sum + trait.mean * trait.weight, 0) / weightOf(scored)) * weightOf(traits), 1)
+      : null,
+    // The average on the traits that settle a close call.
+    tieBreak: tieBreakers.length ? round(mean(tieBreakers.map((trait) => trait.mean)), 2) : null,
+    traits: traits.map(({ mean: average, ...trait }) => ({ ...trait, average: average === null ? null : round(average, 1) })),
     tags: [...tagCounts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag)),
   };
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { VOTES, plural } from '../../utils/coffeeVotes';
+import { VOTES, plural, rubricText } from '../../utils/coffeeVotes';
 import StarIcon from './StarIcon';
 
 const FILTERS = [
@@ -61,7 +61,7 @@ export default function ReviewView({ sessions, settings, entryOf, starsLeft, ope
                   </select>
                 </td>
                 <td>{entry.tags.join(', ')}{entry.note && <div className="cv-muted cv-small">{entry.note}</div>}</td>
-                <td>{Object.keys(entry.rubric).length > 0 && settings.rubric.map(({ key }) => entry.rubric[key] ?? '-').join(', ')}</td>
+                <td>{rubricText(settings.rubric, entry.rubric)}</td>
                 <td>
                   <button type="button" className="cv-btn cv-btn--star cv-btn--small" aria-pressed={entry.starred} aria-label={`${candidate.name} stood out`}
                     disabled={!open || (!entry.starred && starsLeft === 0)} onClick={() => onSave(candidate.applicationId, { starred: !entry.starred })}>
@@ -75,7 +75,6 @@ export default function ReviewView({ sessions, settings, entryOf, starsLeft, ope
       </div>
       <p className="cv-muted">
         {shown.length === 0 ? 'Nobody in this list.' : `Showing ${plural(shown.length, 'candidate')}.`}
-        {settings.rubric.length > 0 && ` Rubric scores are in order: ${settings.rubric.map(({ label }) => label.toLowerCase()).join(', ')}.`}
       </p>
     </div>
   );

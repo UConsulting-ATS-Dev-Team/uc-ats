@@ -12,7 +12,7 @@ vi.mock('../utils/api', () => ({ default: { get: vi.fn(), put: vi.fn(), post: vi
 const settings = { state: 'OPEN', starsPerMember: 3, spots: 1, rounds: 7, closesAt: null, closedAt: null, tags: ['Curious'], rubric: [], remindersEnabled: true };
 const session = (slotId, start, end, members, extra = {}) => ({ slotId, title: slotId, startTime: `2027-01-15T${start}:00Z`, endTime: `2027-01-15T${end}:00Z`, tables: 1, pairs: [], unpaired: [], members, ...extra });
 const candidate = (id, total) => ({
-  applicationId: id, name: `Person ${id}`, average: total / 10, total, cumulative: total + 10, resumeScore: 10, voters: 10, stars: 0, rubricAverage: null, decision: null,
+  applicationId: id, name: `Person ${id}`, average: total / 10, total, cumulative: total + 10, resumeScore: 10, voters: 10, stars: 0, rubricTotal: null, tieBreak: null, decision: null,
   counts: { YES: 5, MAYBE_YES: 5, MAYBE_NO: 0, NO: 0 },
 });
 let setup; let results;
@@ -59,6 +59,19 @@ describe('AdminCoffeeChats', () => {
     expect(apiClient.post).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Close voting' }));
     expect(apiClient.post).toHaveBeenCalledWith('/coffee-votes/close', {});
+  });
+
+  it('fills the rubric in from pasted spreadsheet rows, weights included', async () => {
+    open('settings');
+    await userEvent.click(await screen.findByRole('button', { name: 'Paste from a spreadsheet' }));
+    await userEvent.click(screen.getByLabelText(/Copy the rows/));
+    await userEvent.paste('Trait\tAsk\tA 1 looks like\tA 5 looks like\tWeight\tClose calls\nListening\tWhat did you hear?\tInterrupts\tBuilds on it\t×6\tyes\nFocus\t\t\t\t4');
+    expect(screen.getByText('Rubric, out of 50')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(apiClient.put.mock.calls[0][1].rubric).toEqual([
+      { label: 'Listening', ask: 'What did you hear?', low: 'Interrupts', high: 'Builds on it', weight: 6, tieBreak: true },
+      { label: 'Focus', ask: '', low: '', high: '', weight: 4, tieBreak: false },
+    ]);
   });
 
   it('ranks, splits and starts a live vote on the discuss list', async () => {
