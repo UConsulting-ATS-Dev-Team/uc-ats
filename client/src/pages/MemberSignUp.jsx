@@ -28,16 +28,16 @@ const MemberSignUp = () => {
   const [searchParams] = useSearchParams();
   const { registerMember, user, loading } = useAuth();
 
-  // Check for required token parameter
+  // The link carries the sign-up code. Only the server knows which code is right,
+  // and it answers when the form is sent, so this page never holds it.
   const token = searchParams.get('token');
-  const requiredToken = 'member-access-2024'; // This should be kept secret
 
-  // Redirect if no valid token
+  // Redirect if the link has no code at all
   useEffect(() => {
-    if (!token || token !== requiredToken) {
+    if (!token) {
       navigate('/login');
     }
-  }, [token, requiredToken, navigate]);
+  }, [token, navigate]);
 
   // Redirect if user is already logged in
   useEffect(() => {
@@ -55,8 +55,7 @@ const MemberSignUp = () => {
     return null; // Component will redirect via useEffect
   }
 
-  // Don't render if token is invalid
-  if (!token || token !== requiredToken) {
+  if (!token) {
     return null; // Component will redirect via useEffect
   }
 

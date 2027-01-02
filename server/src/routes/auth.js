@@ -489,7 +489,7 @@ router.post('/register-member', async (req, res) => {
     const email = normalizeEmail(rawEmail);
 
     if (!accessToken || accessToken !== config.memberRegistrationToken) {
-      return res.status(403).json({ error: 'Unauthorized access' });
+      return res.status(403).json({ error: 'This sign-up link is not valid. Ask an admin for a new one.' });
     }
     
     // Validate required fields

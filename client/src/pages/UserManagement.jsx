@@ -247,10 +247,19 @@ const UserManagement = () => {
   };
 
   const handleCopyMemberSignupLink = async () => {
-    const memberSignupLink = `${window.location.origin}/member-signup?token=member-access-2024`;
-    
     try {
-      await navigator.clipboard.writeText(memberSignupLink);
+      // Encoded because a generated code can contain +, / or =.
+      const link = apiClient.get('/admin/member-signup-code').then(
+        ({ code }) => `${window.location.origin}/member-signup?token=${encodeURIComponent(code)}`
+      );
+      // Safari only allows a copy that starts inside the click, so it is handed
+      // the pending link rather than made to wait for the server first.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        const text = link.then((value) => new Blob([value], { type: 'text/plain' }));
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+      } else {
+        await navigator.clipboard.writeText(await link);
+      }
       setCopySuccess('Member signup link copied to clipboard!');
       // Clear success message after 3 seconds
       setTimeout(() => setCopySuccess(null), 3000);
