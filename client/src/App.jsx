@@ -38,6 +38,9 @@ import Candidates from './pages/Candidates';
 import Staging from './pages/Staging';
 import LiveVote from './pages/LiveVote';
 import ReviewDelib from './pages/ReviewDelib';
+import CoffeeChatVoting from './pages/CoffeeChatVoting';
+import CoffeeChatCandidate from './pages/CoffeeChatCandidate';
+import AdminCoffeeChats from './pages/AdminCoffeeChats';
 import Cases from './pages/Cases';
 import TalentPoolPartnerNetwork from './pages/TalentPoolPartnerNetwork';
 import CaseTagging from './pages/CaseTagging';
@@ -733,6 +736,32 @@ export const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <MasterCommunications />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Coffee chat voting (each page gates itself) */}
+      <Route
+        path="/coffee-chat-voting"
+        element={
+          <ProtectedRoute>
+            <CoffeeChatVoting />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/coffee-chat-voting/candidate/:applicationId"
+        element={
+          <ProtectedRoute>
+            <CoffeeChatCandidate />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/coffee-chats"
+        element={
+          <ProtectedRoute>
+            <AdminCoffeeChats />
           </ProtectedRoute>
         }
       />

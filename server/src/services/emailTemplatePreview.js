@@ -209,6 +209,15 @@ const TRANSACTIONAL = [
     ],
   },
   {
+    key: 'coffee-vote-reminder',
+    label: 'Coffee chat voting reminder',
+    description: 'Asks a member to look back over their coffee chat votes, with how many are missing and how many stars are left.',
+    audience: 'Member',
+    category: 'Interviews',
+    trigger: 'Sent to every member on a coffee chat session when the last one ends, and an hour before voting closes to those still missing votes.',
+    args: [SAMPLE_MEMBER, { missing: 2, starsLeft: 3, closesAt: SAMPLE_END, url: 'https://uconsultingats.com/coffee-chat-voting?view=review' }],
+  },
+  {
     key: 'meeting-attendance-reminder',
     label: 'GTKUC attendance reminder',
     description: 'Asks a member to mark who came to their slot, with a button that opens it.',

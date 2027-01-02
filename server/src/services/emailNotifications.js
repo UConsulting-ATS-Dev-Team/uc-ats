@@ -643,6 +643,43 @@ export const sendMeetingAttendanceReminder = async (memberEmail, memberName, loc
   }
 };
 
+// Coffee chat voting: when the event ends, and before voting closes.
+const createCoffeeVoteReminderEmail = async (memberName, { missing, starsLeft, closesAt = null, url }) => {
+  const copy = await resolveEmailCopy('coffee-vote-reminder');
+  const values = { memberName };
+
+  return composeEmail('coffee-vote-reminder', {
+    subject: copySubject(copy.subject, values),
+    values,
+    parts: [
+      part.greeting(copy.greeting),
+      part.copy(copy.intro),
+      part.card({
+        tone: 'info',
+        title: 'Your Votes',
+        rows: [
+          { label: 'Still need your vote', value: String(missing) },
+          { label: 'Stars left', value: String(starsLeft) },
+          ...(closesAt ? [{ label: 'Voting closes', value: formatEmailDateTime(closesAt) }] : []),
+        ],
+      }),
+      part.button(url, 'Review my votes'),
+      part.copy(copy.outro),
+      part.signOff(copy.signOff),
+    ],
+  });
+};
+
+export const sendCoffeeVoteReminder = async (memberEmail, memberName, details) => {
+  try {
+    const { subject, html } = await createCoffeeVoteReminderEmail(memberName, details);
+    return await sendEmail(memberEmail, subject, html, [], { category: 'REVIEWER_REMINDER', recipientName: memberName });
+  } catch (error) {
+    console.error('Error in sendCoffeeVoteReminder:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 // Create meeting signup notification email template for members
 const createMeetingSignupNotificationEmail = async (memberName, candidateName, candidateEmail, studentId, location, startTime, endTime) => {
   const copy = await resolveEmailCopy('meeting-signup-notification');
@@ -1432,6 +1469,7 @@ export const TEMPLATE_BUILDERS = {
   'meeting-slot-created': createMeetingSlotCreatedEmail,
   'meeting-host-reminder': createMeetingHostReminderEmail,
   'meeting-attendance-reminder': createMeetingAttendanceReminderEmail,
+  'coffee-vote-reminder': createCoffeeVoteReminderEmail,
   'meeting-signup-notification': createMeetingSignupNotificationEmail,
   'meeting-cancellation-candidate': createMeetingCancellationEmail,
   'meeting-cancellation-member': createMeetingCancellationMemberEmail,

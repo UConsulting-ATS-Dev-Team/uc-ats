@@ -3,6 +3,7 @@ import {
   readFirstRoundEvaluation,
   saveInterviewEvaluation
 } from '../services/interviewEvaluations.js';
+import { assertMayEvaluate, hideOpenVotes } from '../services/coffeeVotes/voting.js';
 import multer from 'multer';
 import prisma from '../prismaClient.js';
 import { saveSharedQuestions } from '../services/sharedQuestions.js';
@@ -520,6 +521,10 @@ router.get('/candidates/comprehensive', async (req, res) => {
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    const applications = candidates.flatMap((candidate) => candidate.applications);
+    const visible = new Set((await hideOpenVotes(applications.flatMap((app) => app.interviewEvaluations), req.user.id)).map(({ id }) => id));
+    applications.forEach((app) => { app.interviewEvaluations = app.interviewEvaluations.filter(({ id }) => visible.has(id)); });
 
     // Sealed candidates keep their row, so the list still adds up, and lose
     // everything that says how they were evaluated.
@@ -3403,6 +3408,7 @@ router.get('/interviews/:id/evaluations', async (req, res) => {
           rubricScores: true
         }
       });
+      evaluations = await hideOpenVotes(evaluations, req.user.id);
     }
     
     // Parse JSON fields for each evaluation
@@ -3502,6 +3508,7 @@ router.post('/interviews/:id/evaluations', async (req, res) => {
     }
     
     // First round evaluations live in their own table; the service picks it.
+    await assertMayEvaluate(interview, applicationId, evaluatorId);
     const evaluation = await saveInterviewEvaluation(prisma, { interview, applicationId, evaluatorId, body: req.body });
 
     // Rubric scores belong to the standard table only. No page sends them any more.
@@ -3517,6 +3524,7 @@ router.post('/interviews/:id/evaluations', async (req, res) => {
 
     res.json(evaluation);
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message, code: error.code });
     console.error('[POST /api/admin/interviews/:id/evaluations]', error);
     console.error('Request body:', req.body);
     console.error('User ID:', req.user?.id);
@@ -3530,7 +3538,7 @@ router.get('/applications/:id/interview-evaluations', async (req, res) => {
     const { id: applicationId } = req.params;
     
     // Get regular interview evaluations
-    const regularEvaluations = await prisma.interviewEvaluation.findMany({
+    const regularEvaluations = await hideOpenVotes(await prisma.interviewEvaluation.findMany({
       where: { applicationId },
       include: {
         interview: {
@@ -3553,7 +3561,7 @@ router.get('/applications/:id/interview-evaluations', async (req, res) => {
         }
       },
       orderBy: { createdAt: 'desc' }
-    });
+    }), req.user.id);
 
     // Get first round interview evaluations
     const firstRoundEvaluations = await prisma.firstRoundInterviewEvaluation.findMany({
@@ -3634,13 +3642,15 @@ router.post('/applications/evaluation-summaries', async (req, res) => {
     const summaries = {};
     
     // Fetch regular evaluations for all applications
-    const regularEvaluations = await prisma.interviewEvaluation.findMany({
+    const regularEvaluations = await hideOpenVotes(await prisma.interviewEvaluation.findMany({
       where: { 
         applicationId: { in: applicationIds }
       },
       select: {
         id: true,
         applicationId: true,
+        interviewId: true,
+        evaluatorId: true,
         decision: true,
         createdAt: true,
         interview: {
@@ -3650,7 +3660,7 @@ router.post('/applications/evaluation-summaries', async (req, res) => {
         }
       },
       orderBy: { createdAt: 'desc' }
-    });
+    }), req.user.id);
 
     // Fetch first round evaluations for all applications
     const firstRoundEvaluations = await prisma.firstRoundInterviewEvaluation.findMany({

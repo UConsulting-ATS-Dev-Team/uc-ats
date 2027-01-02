@@ -1792,6 +1792,11 @@ export default function Staging() {
               )}
             </div>
             <div className="staging-summary-actions">
+              {currentTab === 1 && (
+                <button type="button" className="staging-btn" onClick={() => navigate('/admin/coffee-chats?tab=deliberations')}>
+                  Member votes
+                </button>
+              )}
               <Tooltip title={processHelp}>
                 <HelpOutlineIcon fontSize="small" className="staging-help-icon" aria-label={processHelp} />
               </Tooltip>
