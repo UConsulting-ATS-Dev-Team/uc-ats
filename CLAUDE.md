@@ -230,6 +230,9 @@ The system follows a **recruiting cycle-based workflow**:
   isExternalTalent`; the upload and consent routes additionally require
   `User.emailVerifiedAt`.
 - `/api/applications` - Application CRUD and review
+  An applicant is only ever sent `APPLICANT_FIELDS` (`services/applicantApplicationView.js`);
+  a new column stays private until it is listed there. `status` and `currentRound` read as
+  "under review" until the latest decision email is SENT.
 - `/api/review-teams` - Review team management and scoring (ADMIN/MEMBER only)
 - `/api/files` - File upload/download via Google Drive
 - `/api/resume-uploads` - Resume replacement by PDF upload + version history. The
