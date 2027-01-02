@@ -52,8 +52,8 @@ describe('ResetPassword', () => {
     const confirmInput = screen.getByLabelText(/^Confirm New Password/i);
     const form = screen.getByTestId('reset-password-form');
 
-    fireEvent.change(newInput, { target: { value: 'password1' } });
-    fireEvent.change(confirmInput, { target: { value: 'password2' } });
+    fireEvent.change(newInput, { target: { value: 'password01' } });
+    fireEvent.change(confirmInput, { target: { value: 'password02' } });
     fireEvent.submit(form);
 
     await waitFor(() => {
@@ -63,12 +63,21 @@ describe('ResetPassword', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('does not submit a password that is too short', () => {
+    renderWithToken();
+    const form = screen.getByTestId('reset-password-form');
+    for (const input of form.querySelectorAll('input')) fireEvent.change(input, { target: { value: 'ninechars' } });
+    fireEvent.submit(form);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/at least 10 characters/i).length).toBeGreaterThan(1);
+  });
+
   it('does not submit when the confirmation password is empty', async () => {
     renderWithToken();
     const newInput = screen.getByLabelText(/^New Password/i);
     const form = screen.getByTestId('reset-password-form');
 
-    fireEvent.change(newInput, { target: { value: 'password1' } });
+    fireEvent.change(newInput, { target: { value: 'password01' } });
     fireEvent.submit(form);
 
     await waitFor(() => {
@@ -82,7 +91,7 @@ describe('ResetPassword', () => {
     const confirmInput = screen.getByLabelText(/^Confirm New Password/i);
     const form = screen.getByTestId('reset-password-form');
 
-    fireEvent.change(confirmInput, { target: { value: 'password1' } });
+    fireEvent.change(confirmInput, { target: { value: 'password01' } });
     fireEvent.submit(form);
 
     await waitFor(() => {
@@ -130,8 +139,8 @@ describe('ResetPassword', () => {
     const confirmInput = screen.getByLabelText(/^Confirm New Password/i);
     const form = screen.getByTestId('reset-password-form');
 
-    fireEvent.change(newInput, { target: { value: 'password1' } });
-    fireEvent.change(confirmInput, { target: { value: 'password1' } });
+    fireEvent.change(newInput, { target: { value: 'password01' } });
+    fireEvent.change(confirmInput, { target: { value: 'password01' } });
     fireEvent.submit(form);
 
     await waitFor(() => {

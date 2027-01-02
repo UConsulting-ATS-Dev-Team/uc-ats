@@ -14,12 +14,14 @@ import {
 import { signInWithGoogle, GoogleAuthError } from '../services/googleAuth.js';
 import { findAccountForSignIn } from '../services/uclaTwinAccounts.js';
 import { adoptApplicantAccount } from '../services/applicantAccounts.js';
-import { recordLoginFailed, recordLoginOk } from '../services/analytics/securityEvents.js';
+import { recordLoginFailed, recordLoginOk, recordSecurityEvent } from '../services/analytics/securityEvents.js';
+import { callerPlace, clearAddress, clearPlace, takeSignInAttempt } from '../services/signInLimiter.js';
 import { limitConcurrency } from '../utils/limitConcurrency.js';
 import {
   sanitizeExternalSignup,
   createVerificationToken,
   VERIFICATION_TTL_MS,
+  newPasswordProblem,
   normalizeEmail
 } from '../utils/externalTalent.js';
 
@@ -115,6 +117,9 @@ router.post('/register', async (req, res) => {
     if (!/^\d{9}$/.test(studentId.toString())) {
       return res.status(400).json({ error: 'Student ID must be exactly 9 digits' });
     }
+
+    const passwordProblem = newPasswordProblem(password);
+    if (passwordProblem) return res.status(400).json({ error: passwordProblem });
     
     // Check if user already exists
     const existingUser = await prisma.user.findFirst({
@@ -233,6 +238,21 @@ router.post('/login', async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
+
+    const place = callerPlace(req);
+    const waitSeconds = takeSignInAttempt(email, place);
+    if (waitSeconds > 0) {
+      recordSecurityEvent({
+        kind: 'RATE_LIMITED', severity: 'WARN', role: 'ANON', ip: req.ip,
+        path: '/api/auth/login', method: 'POST', status: 429, detail: { email: normalizeEmail(email) }
+      });
+      const minutes = Math.ceil(waitSeconds / 60);
+      // The same answer whether or not the address has an account.
+      return res.set('Retry-After', String(waitSeconds)).status(429).json({
+        error: `Too many sign-in attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or use "Forgot password?" to set a new one.`,
+        code: 'TOO_MANY_ATTEMPTS'
+      });
+    }
     
     // Case-insensitive: rows created before the Google migration could hold the
     // address exactly as it was typed, and somebody who signed up as
@@ -279,6 +299,7 @@ router.post('/login', async (req, res) => {
     // candidate page, interview sign-up included, sent it to /talent/profile.
     user = await adoptApplicantAccount(user);
 
+    clearPlace(email, place);
     recordLoginOk({ user, ip: req.ip });
 
     // Generate JWT token
@@ -376,6 +397,9 @@ router.get('/verify', async (req, res) => {
   }
 });
 
+const RESET_TTL_MS = 30 * 60 * 1000;
+const RESET_MIN_INTERVAL_MS = 60 * 1000;
+
 router.post('/forgot-password', async (req, res) => {
   const { email } = req.body;
 
@@ -397,8 +421,16 @@ router.post('/forgot-password', async (req, res) => {
       return res.json({ message: 'If that email exists, a reset link has been sent.' });
     }
 
+    // One email a minute, so nobody can flood a mailbox from this form. The link
+    // already sent still works. The answer does not change, like the ones above.
+    const sentAt = user.resetTokenExpiry ? new Date(user.resetTokenExpiry).getTime() - RESET_TTL_MS : 0;
+    const sinceLast = Date.now() - sentAt;
+    if (user.resetToken && sinceLast >= 0 && sinceLast < RESET_MIN_INTERVAL_MS) {
+      return res.json({ message: 'If that email exists, a reset link has been sent.' });
+    }
+
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiry = new Date(Date.now() + 1000 * 60 * 30); // 30 mins
+    const resetTokenExpiry = new Date(Date.now() + RESET_TTL_MS);
 
     await prisma.user.update({
       // By id, not email: the lookup above is case-insensitive, so the address
@@ -415,7 +447,7 @@ router.post('/forgot-password', async (req, res) => {
     // mailbox on the account, not to whatever casing arrived in the request.
     await sendPasswordResetEmail(user.email, resetLink);
 
-    res.json({ message: 'Reset link sent if email exists' });
+    res.json({ message: 'If that email exists, a reset link has been sent.' });
 
   } catch (error) {
     console.error('Forgot password error:', error);
@@ -430,6 +462,9 @@ router.post('/reset-password', async (req, res) => {
     if (!token || !newPassword) {
       return res.status(400).json({ error: 'Missing token or new password' });
     }
+
+    const passwordProblem = newPasswordProblem(newPassword);
+    if (passwordProblem) return res.status(400).json({ error: passwordProblem });
 
     const user = await prisma.user.findFirst({
       where: {
@@ -460,6 +495,8 @@ router.post('/reset-password', async (req, res) => {
         resetTokenExpiry: null,
       },
     });
+
+    clearAddress(user.email);
 
     // Send confirmation email to the account email only; never expose the token or new password.
     if (user.email) {
@@ -501,6 +538,9 @@ router.post('/register-member', async (req, res) => {
     if (!/^\d{9}$/.test(studentId.toString())) {
       return res.status(400).json({ error: 'Student ID must be exactly 9 digits' });
     }
+
+    const passwordProblem = newPasswordProblem(password);
+    if (passwordProblem) return res.status(400).json({ error: passwordProblem });
     
     // Check if user already exists
     const existingUser = await prisma.user.findFirst({

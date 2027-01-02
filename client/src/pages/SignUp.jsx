@@ -15,6 +15,7 @@ import {
   MenuItem,
 } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
+import { MIN_PASSWORD_LENGTH, PASSWORD_HINT, PASSWORD_TOO_SHORT } from '../utils/passwordRules';
 import UConsultingLogo from '../components/UConsultingLogo';
 
 const SignUp = () => {
@@ -55,6 +56,11 @@ const SignUp = () => {
     // Validate student ID is exactly 9 digits
     if (!/^\d{9}$/.test(studentId)) {
       setError('Student ID must be exactly 9 digits');
+      return;
+    }
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(PASSWORD_TOO_SHORT);
       return;
     }
 
@@ -164,6 +170,7 @@ const SignUp = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                helperText={PASSWORD_HINT}
                 sx={{ mb: 4 }}
               />
 
