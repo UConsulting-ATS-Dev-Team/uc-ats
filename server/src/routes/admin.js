@@ -5,6 +5,7 @@ import {
 } from '../services/interviewEvaluations.js';
 import multer from 'multer';
 import prisma from '../prismaClient.js';
+import config from '../config.js';
 import { saveSharedQuestions } from '../services/sharedQuestions.js';
 import { revokeTalentPoolAccess } from '../services/talentPoolAccess.js';
 import { requireAuth, requireAdmin, invalidateUserCache } from '../middleware/auth.js';
@@ -658,6 +659,13 @@ router.get('/users/classes', async (req, res) => {
     console.error('[GET /api/admin/users/classes]', error);
     res.status(500).json({ error: 'Failed to fetch class options' });
   }
+});
+
+// The code inside the link an admin sends to new members. It is served from here
+// so that it lives only in the server's settings, never in the page.
+router.get('/member-signup-code', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ code: config.memberRegistrationToken });
 });
 
 router.post('/advance-candidate/:id', async (req, res) => {

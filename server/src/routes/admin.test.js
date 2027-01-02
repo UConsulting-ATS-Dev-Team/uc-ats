@@ -210,6 +210,29 @@ describe('GET /api/admin/users', () => {
     expect(body).toEqual([]);
   });
 
+  describe('GET /api/admin/member-signup-code', () => {
+    const getCode = (user) =>
+      fetch(`http://localhost:${port}/api/admin/member-signup-code`, {
+        headers: user ? { Authorization: `Bearer ${tokenFor(user)}` } : {}
+      });
+
+    it('gives an admin the code from the server settings, uncached', async () => {
+      const res = await getCode(adminUser);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({ code: process.env.MEMBER_REGISTRATION_TOKEN });
+    });
+
+    it.each([['a member', memberUser, 403], ['a signed-out visitor', null, 401]])(
+      'refuses %s and does not reveal the code',
+      async (_who, user, status) => {
+        const res = await getCode(user);
+        expect(res.status).toBe(status);
+        expect(await res.text()).not.toContain(process.env.MEMBER_REGISTRATION_TOKEN);
+      }
+    );
+  });
+
   async function getClasses(token = tokenFor(adminUser), query = {}) {
     const qs = new URLSearchParams(query).toString();
     const headers = {};
