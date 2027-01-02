@@ -1,5 +1,5 @@
 import prisma from '../prismaClient.js';
-import { sendMeetingSlotCreated } from './emailNotifications.js';
+import { sendMeetingSlotCreated, sendMeetingSlotsOpened } from './emailNotifications.js';
 import { hostMeetingInvite } from './meetingInvites.js';
 
 // Subjects mirror the templates in emailNotifications.js so the log reflects
@@ -7,6 +7,7 @@ import { hostMeetingInvite } from './meetingInvites.js';
 export const MEETING_COMM_SUBJECTS = {
   CONFIRMATION: 'Time Slot Confirmation - Get to Know UC',
   SLOT_CREATED: 'Your Get to Know UC slot is open',
+  SLOTS_OPENED: (count) => `Your ${count} Get to Know UC slots are open`,
   HOST_NOTIFICATION: (candidateName) => `New GTKUC Signup - ${candidateName} signed up for your slot`,
   CANCELLATION: 'Meeting Cancelled - Get to Know UC',
   CANCELLATION_TO_HOST: 'Get to Know UC - Meeting Cancelled',
@@ -106,6 +107,31 @@ export async function notifyHostSlotCreated(slot, host) {
       type: 'HOST_NOTIFICATION',
       recipient: host.email,
       subject: MEETING_COMM_SUBJECTS.SLOT_CREATED,
+    }
+  );
+}
+
+/**
+ * One email for a batch of slots opened together, so a member who picks twenty
+ * times gets one message and not twenty. Logged against the first slot. A batch
+ * of one goes through notifyHostSlotCreated and keeps its calendar invite.
+ */
+export async function notifyHostSlotsOpened(slots, host) {
+  if (!slots?.length || !host?.email) return { ok: false };
+  if (slots.length === 1) return notifyHostSlotCreated(slots[0], host);
+
+  return sendAndLogMeetingCommunication(
+    async () => {
+      const result = await sendMeetingSlotsOpened(host.email, host.fullName || 'UConsulting Member', slots[0].location, slots);
+      if (result && result.success === false) throw new Error(result.error || 'email send failed');
+      return result;
+    },
+    {
+      slotId: slots[0].id,
+      signupId: null,
+      type: 'HOST_NOTIFICATION',
+      recipient: host.email,
+      subject: MEETING_COMM_SUBJECTS.SLOTS_OPENED(slots.length),
     }
   );
 }

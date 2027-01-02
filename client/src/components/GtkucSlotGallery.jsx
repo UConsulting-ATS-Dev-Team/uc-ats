@@ -21,6 +21,7 @@ import {
   Person as PersonIcon,
   Schedule as ScheduleIcon,
 } from '@mui/icons-material';
+import { dayLabel, daysWithSlots, laLocal } from '../utils/gtkucWindow';
 
 export const formatSlotDateTime = (dateTime) =>
   new Date(dateTime).toLocaleString('en-US', {
@@ -49,6 +50,34 @@ export const GtkucSlotGrid = ({ children }) => (
     {children}
   </Box>
 );
+
+/** The slots on one LA day, or all of them when no day is picked. */
+export const slotsOnDay = (slots, day) =>
+  day ? slots.filter((slot) => laLocal(slot.startTime).slice(0, 10) === day) : slots;
+
+// A week of slots is a long page, so candidates narrow it to a day first.
+// Renders nothing when every slot is on the same day.
+export const GtkucDayFilter = ({ slots, day, onChange }) => {
+  const days = daysWithSlots(slots);
+  if (days.length < 2) return null;
+  const chip = (value, label) => (
+    <Chip
+      key={value || 'all'}
+      label={label}
+      onClick={() => onChange(value)}
+      color={day === value ? 'primary' : 'default'}
+      variant={day === value ? 'filled' : 'outlined'}
+      aria-pressed={day === value}
+      sx={{ height: { xs: 40, md: 32 } }}
+    />
+  );
+  return (
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }} role="group" aria-label="Filter by day">
+      {chip('', `All days (${slots.length})`)}
+      {days.map((d) => chip(d.day, `${dayLabel(d.day)} (${d.count})`))}
+    </Stack>
+  );
+};
 
 const overlineSx = {
   display: 'block',

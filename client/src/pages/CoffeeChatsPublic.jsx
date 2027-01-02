@@ -31,7 +31,14 @@ import {
   CheckCircle as CheckCircleIcon,
   Lock as LockIcon
 } from '@mui/icons-material';
-import { GtkucBookedMeetingCard, GtkucSlotCard, GtkucSlotGrid, formatSlotDateTime } from '../components/GtkucSlotGallery';
+import {
+  formatSlotDateTime,
+  GtkucBookedMeetingCard,
+  GtkucDayFilter,
+  GtkucSlotCard,
+  GtkucSlotGrid,
+  slotsOnDay,
+} from '../components/GtkucSlotGallery';
 import {
   MODIFY_CUTOFF_HOURS,
   canModify,
@@ -67,6 +74,7 @@ export default function CoffeeChatsPublic() {
   // the gallery, and gets the gallery back only to pick a new time for it.
   const [mySignups, setMySignups] = useState([]);
   const [changingTime, setChangingTime] = useState(false);
+  const [day, setDay] = useState('');
   const [bookingBusy, setBookingBusy] = useState(false);
 
   // Takes the account explicitly: right after a login from the dialog, the
@@ -333,6 +341,10 @@ export default function CoffeeChatsPublic() {
   const showBooked = Boolean(myBooking) && !changingTime;
   const picking = Boolean(myBooking) && changingTime;
   const gallerySlots = picking ? availableSlots.filter((s) => s.id !== myBooking.slotId) : availableSlots;
+  // The day picked may have just filled up; fall back to all of them.
+  const onDay = slotsOnDay(gallerySlots, day);
+  const shownDay = onDay.length ? day : '';
+  const shownSlots = onDay.length ? onDay : gallerySlots;
   const bookingLocked = myBooking ? !canModify(myBooking.slot.startTime) : false;
   
   // Calculate total available spots and total spots
@@ -579,8 +591,10 @@ export default function CoffeeChatsPublic() {
                 </Typography>
               </Box>
             ) : (
+              <>
+              <GtkucDayFilter slots={gallerySlots} day={shownDay} onChange={setDay} />
               <GtkucSlotGrid>
-                {gallerySlots.map((slot) => (
+                {shownSlots.map((slot) => (
                   <GtkucSlotCard
                     key={slot.id}
                     slot={slot}
@@ -702,6 +716,7 @@ export default function CoffeeChatsPublic() {
                   </GtkucSlotCard>
                 ))}
               </GtkucSlotGrid>
+              </>
             )}
           </Paper>
         </Grid>

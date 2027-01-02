@@ -6,6 +6,7 @@ import { fetchActiveCycle, slotsCreatedForCycle } from '../utils/activeCycle';
 import { canFinishAttendance, isOutstanding } from '../utils/gtkucAttendance';
 import AccessControl from '../components/AccessControl';
 import GtkucProfileModal from '../components/GtkucProfileModal';
+import GtkucAvailabilityGrid from '../components/GtkucAvailabilityGrid';
 import SlotContactDialog from '../components/meetings/SlotContactDialog';
 import {
   Box,
@@ -65,6 +66,7 @@ export default function MemberMeetingSlots() {
   const [editInitial, setEditInitial] = useState(null);
   const [profileState, setProfileState] = useState(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [availabilityWindow, setAvailabilityWindow] = useState(null);
   // ?slot=<id> comes from the attendance reminder email's button: open the
   // page on that slot, once per link, so the host lands on the boxes to tick.
   const [searchParams] = useSearchParams();
@@ -74,6 +76,14 @@ export default function MemberMeetingSlots() {
   useEffect(() => {
     api.setToken(token);
   }, [token]);
+
+  // Without a window (an older server) the page keeps its one-slot form only.
+  useEffect(() => {
+    api
+      .get('/member/gtkuc-availability')
+      .then((data) => setAvailabilityWindow(data?.window || null))
+      .catch((e) => console.error('Failed to load the availability window:', e));
+  }, []);
 
   // Candidate-facing profile must be confirmed once per cycle before the member
   // can open timeslots, so the gate is checked up front.
@@ -255,6 +265,30 @@ export default function MemberMeetingSlots() {
       await load();
     } catch (e) {
       setError(e.message || 'Failed to create meeting slot');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Resolves true once the times are open, so the grid knows to clear.
+  const openAvailability = async (selection) => {
+    const currentProfileState = profileState || (await loadProfileState());
+    if (currentProfileState?.confirmationRequired) {
+      setProfileModalOpen(true);
+      return false;
+    }
+    try {
+      setSubmitting(true);
+      setError('');
+      setNotice('');
+      const { created, skipped } = await api.post('/member/gtkuc-availability', selection);
+      const opened = `${created} ${created === 1 ? 'time is' : 'times are'} now open for applicants to book.`;
+      setNotice(skipped ? `${opened} ${skipped} overlapped a slot you already have and ${skipped === 1 ? 'was' : 'were'} skipped.` : opened);
+      await load();
+      return true;
+    } catch (e) {
+      setError(e.serverMessage || e.message || 'Failed to open your times');
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -618,10 +652,14 @@ export default function MemberMeetingSlots() {
         }}
       />
 
+      {availabilityWindow && (
+        <GtkucAvailabilityGrid window={availabilityWindow} slots={allSlots} onOpen={openAvailability} busy={submitting} />
+      )}
+
       {/* Create New Slot Form */}
       <Paper sx={{ p: 3, mb: 4 }}>
         <Typography variant="h5" component="h2" sx={{ fontWeight: 600, mb: 3, color: 'text.primary' }}>
-          Create New Meeting Slot
+          Create One Meeting Slot
         </Typography>
         
         <Box component="form" onSubmit={onCreate}>
