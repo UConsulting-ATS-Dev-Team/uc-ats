@@ -1650,8 +1650,7 @@ router.patch('/events/:id', async (req, res) => {
     const nextFormStatus = resolveFormStatus({
       currentStatus: existingEvent.formStatus,
       rsvpForm: rsvpForm !== undefined ? rsvpForm : existingEvent.rsvpForm,
-      attendanceForm: attendanceForm !== undefined ? attendanceForm : existingEvent.attendanceForm,
-      lumaUrl: lumaUrl !== undefined ? luma.url : existingEvent.lumaUrl
+      attendanceForm: attendanceForm !== undefined ? attendanceForm : existingEvent.attendanceForm
     });
 
     // Update the event

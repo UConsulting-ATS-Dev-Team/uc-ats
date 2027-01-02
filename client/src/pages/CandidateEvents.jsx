@@ -63,13 +63,8 @@ export default function CandidateEvents() {
         return;
       }
       
-      // Luma first, where it is set: registration and the door check-in both
-      // happen there now, and it sends its own confirmation and calendar invite.
-      // The Google Form is the fallback for events that predate the move, and
-      // for the rest of this cycle both can exist side by side.
-      const destination = event.lumaUrl || event.rsvpForm;
-      if (destination) {
-        window.open(destination, '_blank', 'noopener,noreferrer');
+      if (event.rsvpForm) {
+        window.open(event.rsvpForm, '_blank', 'noopener,noreferrer');
       } else {
         alert('RSVP is not open for this event.');
       }
@@ -181,7 +176,7 @@ export default function CandidateEvents() {
               
               <div className="event-action">
                 <div className="event-buttons">
-                  {(event.lumaUrl || event.rsvpForm) && (
+                  {event.rsvpForm && (
                     <button 
                       className={`rsvp-button ${event.hasAttended ? 'attended' : event.hasRsvpd ? 'rsvpd' : ''}`}
                       onClick={() => handleRSVP(event)}

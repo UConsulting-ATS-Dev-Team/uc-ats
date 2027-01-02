@@ -9,6 +9,7 @@ import cron from 'node-cron';
 import config from './config.js';
 import prisma from './prismaClient.js';
 import syncFormResponses from './services/syncResponses.js';
+import { runScheduledEventSync } from './services/syncEventResponses.js';
 import applicationsRoutes from './routes/applications.js';
 import filesRoutes from './routes/files.js';
 import authRoutes from './routes/auth.js';
@@ -57,7 +58,6 @@ import emailHealthRoutes from './routes/emailHealth.js';
 import candidateCommunicationsRoutes from './routes/candidateCommunications.js';
 import sesWebhookRoutes from './routes/sesWebhooks.js';
 import unsubscribeRoutes from './routes/unsubscribe.js';
-import lumaIntegrationRoutes from './routes/lumaIntegration.js';
 import lumaAdminRoutes from './routes/lumaAdmin.js';
 import analyticsAdminRoutes from './routes/analyticsAdmin.js';
 import analyticsIngestRoutes from './routes/analyticsIngest.js';
@@ -160,9 +160,6 @@ app.use('/api/master-communications', masterCommunicationsRoutes);
 app.use('/api/webhooks/ses', sesWebhookRoutes);
 // Public, token-gated: the Master Communications footer link and one-click header.
 app.use('/api/unsubscribe', unsubscribeRoutes);
-// The hourly Luma sync routine. Carries its own bearer token rather than a JWT;
-// no user session ever reaches it.
-app.use('/api/integrations/luma', lumaIntegrationRoutes);
 app.use('/api/feature-requests', featureRequestRoutes);
 app.use('/api/cases', casesRoutes);
 app.use('/api/resume-uploads', resumeUploadsRoutes);
@@ -234,6 +231,12 @@ if (config.runCrons) {
   cron.schedule('*/5 * * * *', () => {
     console.log('Running scheduled response sync...');
     syncFormResponses();
+  });
+
+  // Event RSVP and check-in forms, two minutes off the application sync so the
+  // two do not read Google and create candidates at the same moment.
+  cron.schedule('2-59/5 * * * *', () => {
+    runScheduledEventSync();
   });
 
   // Check for and send scheduled messages every minute

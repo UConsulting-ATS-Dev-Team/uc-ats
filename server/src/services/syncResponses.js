@@ -3,6 +3,7 @@ import config from '../config.js';
 import { getResponses } from './google/forms.js'
 import { transformFormResponse } from '../utils/dataMapper.js'
 import { cycleFormIds } from '../utils/formUtils.js'
+import { emailVariants } from '../utils/mailingListImport.js'
 import { resolveCandidateCycle } from './activeCycle.js'
 import { claimReferralsForCandidate } from './referrals.js'
 import { claimLumaGuestsForCandidate } from './luma/ingestGuests.js'
@@ -17,23 +18,31 @@ import { fileSubmission, RESUBMISSION_ACTIONS, RESUBMISSION_REASONS } from './ap
  * can both exist and both match an insensitive compare. An exact hit is taken
  * first; past that the oldest row wins, because it is the one most likely to
  * carry the history everything else hangs off.
+ *
+ * x@ucla.edu and x@g.ucla.edu are one inbox, so the other spelling is tried
+ * last: someone may have checked in at an event under one and applied under the
+ * other.
  */
 async function findCandidateByEmail(email) {
   const exact = await prisma.candidate.findUnique({ where: { email } });
   if (exact) return exact;
 
-  const matches = await prisma.candidate.findMany({
-    where: { email: { equals: email, mode: 'insensitive' } },
-    orderBy: { createdAt: 'asc' },
-    take: 2
-  });
-  if (matches.length > 1) {
-    console.warn(
-      `[syncResponses] ${email} matches ${matches.length} candidate rows differing only in case; `
-      + `using the oldest (${matches[0].id}). These rows should be merged.`
-    );
+  const otherSpelling = emailVariants(email)[1];
+  for (const spelling of otherSpelling ? [email, otherSpelling] : [email]) {
+    const matches = await prisma.candidate.findMany({
+      where: { email: { equals: spelling, mode: 'insensitive' } },
+      orderBy: { createdAt: 'asc' },
+      take: 2
+    });
+    if (matches.length > 1) {
+      console.warn(
+        `[syncResponses] ${spelling} matches ${matches.length} candidate rows differing only in case; `
+        + `using the oldest (${matches[0].id}). These rows should be merged.`
+      );
+    }
+    if (matches.length > 0) return matches[0];
   }
-  return matches[0] ?? null;
+  return null;
 }
 
 /**

@@ -29,8 +29,6 @@ import {
 import { TrashIcon, PencilIcon } from '@heroicons/react/24/outline';
 import apiClient from '../utils/api';
 import AccessControl from '../components/AccessControl';
-import LumaGuestsPanel, { relativeAge, staleSync } from '../components/LumaGuestsPanel';
-import LumaSyncSetupDialog from '../components/LumaSyncSetupDialog';
 import { useAuth } from '../context/AuthContext';
 import { formatInLA, localInputToUTC } from '../../../server/src/utils/timezoneUtils';
 
@@ -56,7 +54,6 @@ export default function EventManagement() {
     showToCandidates: false,
     memberRsvpUrl: '',
     memberAttendanceForm: '',
-    lumaUrl: '',
     cycleId: ''
   });
   const [editForm, setEditForm] = useState({
@@ -70,7 +67,6 @@ export default function EventManagement() {
     memberRsvpUrl: '',
     memberRsvpEnabled: true,
     memberAttendanceForm: '',
-    lumaUrl: '',
     cycleId: ''
   });
 
@@ -85,12 +81,6 @@ export default function EventManagement() {
   const [copyForce, setCopyForce] = useState(false);
   const [copyError, setCopyError] = useState('');
   const [copySuccess, setCopySuccess] = useState('');
-
-  // Which event's Luma guest panel is open. Null when none is.
-  const [lumaPanelEvent, setLumaPanelEvent] = useState(null);
-
-  // The token-and-prompt dialog that sets the hourly sync up.
-  const [syncSetupOpen, setSyncSetupOpen] = useState(false);
 
   // Whether the Google Form sync sends its own RSVP/attendance confirmations.
   // Null until it has been read, so the switch does not flicker through "off".
@@ -206,7 +196,7 @@ export default function EventManagement() {
       setSuccessMessage(
         saved.sendSignupConfirmations
           ? 'Form sign-ups will now get an ATS confirmation email again.'
-          : 'ATS confirmation emails for form sign-ups are off. Luma sends its own.'
+          : 'ATS confirmation emails for form sign-ups are off.'
       );
     } catch (e) {
       setError(e.message || 'Failed to save the email setting');
@@ -440,7 +430,6 @@ export default function EventManagement() {
         showToCandidates: false,
         memberRsvpUrl: '',
         memberAttendanceForm: '',
-        lumaUrl: '',
         cycleId: ''
       });
       
@@ -477,7 +466,6 @@ export default function EventManagement() {
       memberRsvpUrl: event.memberRsvpUrl || '',
       memberRsvpEnabled: event.memberRsvpEnabled !== false,
       memberAttendanceForm: event.memberAttendanceForm || '',
-      lumaUrl: event.lumaUrl || '',
       cycleId: event.cycleId
     });
     setEditOpen(true);
@@ -731,7 +719,8 @@ export default function EventManagement() {
           <Typography variant="h4">Event Management</Typography>
           {activeCycle && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Showing events for: <strong>{activeCycle.name}</strong> cycle
+              Showing events for: <strong>{activeCycle.name}</strong> cycle.
+              Forms sync every 5 minutes until 3 days after an event ends.
             </Typography>
           )}
           {!activeCycle && (
@@ -744,12 +733,6 @@ export default function EventManagement() {
           {user?.role === 'ADMIN' && (
             <Button variant="outlined" onClick={openCopyDialog}>
               Copy from Cycle
-            </Button>
-          )}
-          {/* The one setup step that used to need the Render dashboard. */}
-          {user?.role === 'ADMIN' && (
-            <Button variant="outlined" onClick={() => setSyncSetupOpen(true)}>
-              Luma Sync Setup
             </Button>
           )}
           <Button 
@@ -765,13 +748,9 @@ export default function EventManagement() {
         </Stack>
       </Stack>
 
-      {/* Sign-ups run through Luma, which sends its own confirmation and
-          calendar invite, so the ATS one is off. It is a switch rather than
-          deleted code because the Google Forms path is still here and a move
-          back should not need a release. Admins only: it changes what lands in
-          candidates' inboxes. */}
+      {/* Admins only: it changes what lands in candidates' inboxes. */}
       {user?.role === 'ADMIN' && signupEmails !== null && (
-        <Alert severity={signupEmails ? 'warning' : 'info'} sx={{ mb: 2 }}>
+        <Alert severity="info" sx={{ mb: 2 }}>
           <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
             <FormControlLabel
               control={
@@ -785,8 +764,8 @@ export default function EventManagement() {
             />
             <Typography variant="body2" color="text.secondary">
               {signupEmails
-                ? 'On. Anyone who RSVPs on a Luma event AND a Google Form will get two emails — leave this off while Luma is in use.'
-                : 'Off, because Luma emails its own confirmation and calendar invite. Turn this on if events move back to Google Forms.'}
+                ? 'On. Candidates are emailed when their RSVP or check-in is synced.'
+                : 'Off. Candidates get no confirmation from the ATS when they RSVP or check in.'}
             </Typography>
           </Stack>
         </Alert>
@@ -841,14 +820,13 @@ export default function EventManagement() {
               <TableCell sx={{ minWidth: { xs: 'auto', md: 200 } }}>Attendance</TableCell>
               <TableCell sx={{ minWidth: { xs: 'auto', md: 200 } }}>Member RSVP</TableCell>
               <TableCell sx={{ minWidth: { xs: 'auto', md: 200 } }}>Member Attendance</TableCell>
-              <TableCell sx={{ minWidth: { xs: 'auto', md: 200 } }}>Luma</TableCell>
               <TableCell align="right" sx={{ minWidth: { xs: 'auto', md: 120 } }}>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {filteredEvents.length === 0 && !loading ? (
               <TableRow>
-                <TableCell colSpan={12} align="center" sx={{ py: 4 }}>
+                <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                   <Typography variant="body1" color="text.secondary">
                     {activeCycle 
                       ? `No events found for ${activeCycle.name} cycle. Create a new event to get started.`
@@ -858,7 +836,7 @@ export default function EventManagement() {
               </TableRow>
             ) : (
               filteredEvents.map((event) => {
-                const stats = eventStats[event.id] || { rsvpCount: 0, attendanceCount: 0, memberRsvpCount: 0, memberAttendanceCount: 0, hasRsvpForm: false, hasAttendanceForm: false, hasMemberRsvpForm: false, hasMemberAttendanceForm: false, lumaGuestCount: 0, lumaHeldCount: 0 };
+                const stats = eventStats[event.id] || { rsvpCount: 0, attendanceCount: 0, memberRsvpCount: 0, memberAttendanceCount: 0, hasRsvpForm: false, hasAttendanceForm: false, hasMemberRsvpForm: false, hasMemberAttendanceForm: false };
               
                 return (
                   <TableRow key={event.id}>
@@ -887,13 +865,8 @@ export default function EventManagement() {
                     />
                   </TableCell>
                   <TableCell data-label="RSVP">
-                    {/* Where a candidate actually signs up. That is the Luma
-                        page wherever there is one, so it is the link this cell
-                        offers; the Google Form stays reachable underneath it,
-                        because an event that has both still has old responses
-                        worth opening. */}
                     <Stack spacing={1} alignItems="flex-start">
-                      {event.lumaUrl || event.rsvpForm ? (
+                      {event.rsvpForm || stats.rsvpCount > 0 ? (
                         <>
                           <Stack direction="row" spacing={1} alignItems="center">
                             <Chip
@@ -902,24 +875,14 @@ export default function EventManagement() {
                               color="primary"
                               variant="outlined"
                             />
-                            <Button
-                              size="small"
-                              variant="text"
-                              onClick={() => window.open(event.lumaUrl || event.rsvpForm, '_blank', 'noopener,noreferrer')}
-                            >
-                              {event.lumaUrl ? 'View Luma' : 'View Form'}
-                            </Button>
-                            {event.lumaUrl && event.rsvpForm && (
-                              <Tooltip title="The Google Form this event used before Luma. Its responses still sync.">
-                                <Button
-                                  size="small"
-                                  variant="text"
-                                  color="inherit"
-                                  onClick={() => window.open(event.rsvpForm, '_blank', 'noopener,noreferrer')}
-                                >
-                                  Form
-                                </Button>
-                              </Tooltip>
+                            {event.rsvpForm && (
+                              <Button
+                                size="small"
+                                variant="text"
+                                onClick={() => window.open(event.rsvpForm, '_blank', 'noopener,noreferrer')}
+                              >
+                                View Form
+                              </Button>
                             )}
                           </Stack>
                           {event.rsvpForm && (
@@ -934,15 +897,14 @@ export default function EventManagement() {
                           )}
                         </>
                       ) : (
-                        <Typography variant="body2" color="text.secondary">No sign-up link</Typography>
+                        <Typography variant="body2" color="text.secondary">No Form</Typography>
                       )}
                     </Stack>
                   </TableCell>
                   <TableCell data-label="Attendance">
-                    {/* Luma door scans and the Google Form both land in the one
-                        attendance table, so the count stands with either. */}
+                    {/* A count without a form is from when events ran on Luma. */}
                     <Stack spacing={1} alignItems="flex-start">
-                      {event.attendanceForm || event.lumaUrl ? (
+                      {event.attendanceForm || stats.attendanceCount > 0 ? (
                         <>
                           <Stack direction="row" spacing={1} alignItems="center">
                             <Chip
@@ -1038,7 +1000,7 @@ export default function EventManagement() {
                   </TableCell>
                   <TableCell data-label="Member Attendance">
                     <Stack spacing={1} alignItems="flex-start">
-                      {event.memberAttendanceForm || event.lumaUrl ? (
+                      {event.memberAttendanceForm || stats.memberAttendanceCount > 0 ? (
                         <>
                           <Stack direction="row" spacing={1} alignItems="center">
                             <Chip
@@ -1070,49 +1032,6 @@ export default function EventManagement() {
                         </>
                       ) : (
                         <Typography variant="body2" color="text.secondary">No Form</Typography>
-                      )}
-                    </Stack>
-                  </TableCell>
-                  <TableCell data-label="Luma">
-                    {/* Whether this event is on Luma, whether the routine has
-                        resolved the link yet, and whether it is still running.
-                        A link that never resolves and a sync that stopped look
-                        identical from the guest list alone, so they are told
-                        apart here rather than in the panel. */}
-                    <Stack spacing={1} alignItems="flex-start">
-                      {!event.lumaUrl ? (
-                        <Typography variant="body2" color="text.secondary">Not on Luma</Typography>
-                      ) : (
-                        <>
-                          <Stack direction="row" spacing={1} alignItems="center">
-                            {!event.lumaEventId ? (
-                              <Tooltip title="The link is saved. The sync routine resolves it to a Luma event id on its next hourly run.">
-                                <Chip label="Awaiting first sync" size="small" color="warning" variant="outlined" />
-                              </Tooltip>
-                            ) : (
-                              <Tooltip title={staleSync(event.lumaLastSyncedAt)
-                                ? 'The routine runs hourly and has not finished a pass in over three hours. Check that it is still running.'
-                                : `Last finished sync: ${formatDateTime(event.lumaLastSyncedAt)}`}>
-                                <Chip
-                                  label={relativeAge(event.lumaLastSyncedAt) || 'Never synced'}
-                                  size="small"
-                                  color={staleSync(event.lumaLastSyncedAt) ? 'warning' : 'success'}
-                                  variant="outlined"
-                                />
-                              </Tooltip>
-                            )}
-                          </Stack>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={stats.lumaHeldCount > 0 ? 'warning' : 'primary'}
-                            onClick={() => setLumaPanelEvent(event)}
-                          >
-                            {stats.lumaHeldCount > 0
-                              ? `${stats.lumaHeldCount} to review`
-                              : `Guests (${stats.lumaGuestCount || 0})`}
-                          </Button>
-                        </>
                       )}
                     </Stack>
                   </TableCell>
@@ -1252,15 +1171,6 @@ export default function EventManagement() {
             />
 
             <TextField
-              label="Luma Event Link"
-              value={form.lumaUrl}
-              onChange={(e) => setForm({ ...form, lumaUrl: e.target.value })}
-              fullWidth
-              placeholder="https://lu.ma/your-event"
-              helperText="Paste the event's Luma page (lu.ma/...). Luma then takes RSVPs and the door check-in for this event, and the hourly sync brings both back. Changing it makes the sync re-resolve the event from scratch."
-            />
-
-            <TextField
               label="Show to Candidates"
               select
               value={form.showToCandidates ? 'true' : 'false'}
@@ -1383,15 +1293,6 @@ export default function EventManagement() {
               fullWidth
               placeholder="https://forms.gle/..."
               helperText="Paste the Google Form URL for UC member attendance tracking"
-            />
-
-            <TextField
-              label="Luma Event Link"
-              value={editForm.lumaUrl}
-              onChange={(e) => setEditForm({ ...editForm, lumaUrl: e.target.value })}
-              fullWidth
-              placeholder="https://lu.ma/your-event"
-              helperText="Paste the event's Luma page (lu.ma/...). Luma then takes RSVPs and the door check-in for this event, and the hourly sync brings both back. Changing it makes the sync re-resolve the event from scratch."
             />
 
             <TextField
@@ -1649,18 +1550,6 @@ export default function EventManagement() {
           </Button>
         </DialogActions>
       </Dialog>
-
-      {/* Linking a guest changes real RSVP and attendance rows, so the row's
-          counts are refetched when the panel reports a change. */}
-      <LumaGuestsPanel
-        open={Boolean(lumaPanelEvent)}
-        eventId={lumaPanelEvent?.id}
-        eventName={lumaPanelEvent?.eventName}
-        onClose={() => setLumaPanelEvent(null)}
-        onChanged={fetchEvents}
-      />
-
-      <LumaSyncSetupDialog open={syncSetupOpen} onClose={() => setSyncSetupOpen(false)} />
 
     </Box>
     </AccessControl>

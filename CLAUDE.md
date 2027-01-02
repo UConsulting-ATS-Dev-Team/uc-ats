@@ -270,10 +270,7 @@ The system follows a **recruiting cycle-based workflow**:
   (ADMIN/MEMBER read, admin-only write)
 - `/api/document-rubrics` - The resume / cover letter / video grading rubrics
   (ADMIN/MEMBER read, admin-only write)
-- `/api/integrations/luma` - The hourly Luma sync routine's three endpoints. No user
-  session ever reaches these; the caller is a scheduled Claude agent holding
-  `LUMA_SYNC_TOKEN` as a bearer token
-- `/api/admin/luma` - The admin side of that sync: the guests it could not settle, and
+- `/api/admin/luma` - The admin side of the retired Luma sync (no page uses it): the guests it could not settle, and
   linking one to a candidate or member by hand
 - `/api/admin/analytics` - Site Analytics read API and `POST /rollup` (admin only)
 - `/api/analytics/events` - Public: browsers post page views, clicks, errors and web vitals
@@ -1067,21 +1064,36 @@ The system follows a **recruiting cycle-based workflow**:
 - Larger numbers mean earlier access. 0 opens the case exactly at the interview start;
   720 (30 days) is effectively no restriction.
 
-**Luma event sync:**
-- Luma is replacing the per-event Google Forms for RSVP and attendance. There is no Luma
-  API on our plan, so an **hourly Claude routine** reads guests through the Luma MCP
-  connector and posts them to `/api/integrations/luma`. The routine only relays; every
-  decision about who a guest is happens in
-  [server/src/services/luma/ingestGuests.js](server/src/services/luma/ingestGuests.js).
-- The full design is [docs/luma-integration-plan.md](docs/luma-integration-plan.md), and the
-  routine's prompt and setup are [docs/luma-sync-routine.md](docs/luma-sync-routine.md).
-  **Read the plan before touching event sync code.**
-- Setting it up is **Event Management → Luma Sync Setup**: it generates the sync token
-  ([server/src/services/luma/syncToken.js](server/src/services/luma/syncToken.js)) and
-  renders the routine prompt with the token inlined
-  ([syncPrompt.js](server/src/services/luma/syncPrompt.js)). The token is stored in plain
-  text on purpose — it exists to be read back and pasted — so that prompt is a secret, and
-  `GET /api/admin/luma/sync-token` is the one endpoint here that returns a live one.
+**Event RSVP and check-in (Google Forms):**
+- Events take RSVPs and attendance through the Google Forms linked on each event
+  ([syncEventResponses.js](server/src/services/syncEventResponses.js)). A cron reads them
+  every 5 minutes (`runScheduledEventSync`) until 3 days after the event ends. **Sync** and
+  **Sync All Forms** in Event Management read them at once, whatever the event's age.
+- A response belongs to the event that recorded it first, so a copied event still linked
+  to the old form does not take the old event's responses.
+- The sync only adds. Unticking a member whose check-in came from the form does not last:
+  the response is still on the form, so the next sync adds it back. Delete the response
+  from the form first.
+- [eventCandidates.js](server/src/services/eventCandidates.js) decides whose a candidate
+  RSVP or check-in is: the UID, then the email (any case, either UCLA spelling), each
+  compared with candidates and then applications. With no match it creates a candidate,
+  which form sync later finds by UID. Applications of two different candidates sharing
+  the value answer nobody. A response matching nobody and lacking a UID, email or name
+  is counted as an error and retried on the next sync.
+- A new candidate's name comes from the question titles, read from the form
+  ([eventFormNames.js](server/src/utils/eventFormNames.js)): "First name" and "Last name",
+  or one "Name" / "Full name". It is never guessed from the answers. A form with no name
+  question cannot create candidates; people already known are still recorded.
+- Member forms match a `User` by UID, then email (same spelling rules), and never create one.
+
+**Luma event sync (retired):**
+- Events ran on Luma for a while and are back on Google Forms. The pages no longer offer
+  Luma, a Luma link does not satisfy `formStatus`, and `/api/integrations/luma` is **not
+  mounted**, so a routine still running gets a 404. The code, tables and rows already
+  synced are kept: old attendance still counts, and an unmatched guest is still linked
+  when their application arrives. The rest of this section describes that code.
+- Design: [docs/luma-integration-plan.md](docs/luma-integration-plan.md) and
+  [docs/luma-sync-routine.md](docs/luma-sync-routine.md).
 - Rows carry `source` (`GOOGLE_FORM | LUMA`) and, for Luma, a unique `lumaGuestId`. The
   sync **reconciles rather than appends**: declining in Luma removes that guest's Luma RSVP,
   an undone check-in removes their attendance, and re-posting the same page changes nothing.
@@ -1116,24 +1128,20 @@ The system follows a **recruiting cycle-based workflow**:
   it to. **Changing `lumaUrl` clears both `lumaEventId` and `lumaLastSyncedAt`** - a stale
   id makes the routine's next resolve fail with a conflict, and a stale timestamp reports a
   never-read link as freshly synced. Guests already ingested are kept.
-- A Luma link satisfies `formStatus` on its own (it covers RSVP and the door), so
-  `resolveFormStatus` reads `lumaUrl OR (rsvpForm AND attendanceForm)`.
 - `eventCopy.js` deliberately does **not** copy `lumaUrl`: `lumaEventId` is unique, so two
   ATS events on one Luma event would make the second one's sync fail.
 
 **Event sign-up confirmation emails:**
 - The Google Form event sync's own RSVP and attendance confirmations are behind an admin
   switch ([server/src/services/eventEmailSettings.js](server/src/services/eventEmailSettings.js),
-  toggled on the Events page) and are **off**. Luma emails its own confirmation and calendar
-  invite the moment somebody registers, so ours would be a second message about the same
-  sign-up. It is a switch rather than deleted code because the Forms path survives until
-  Phase 4; turn it on if events ever move back.
+  toggled on the Events page) and are **off by default**.
+  They were turned off because Luma sent its own; with events back on Google Forms, nothing
+  else confirms a sign-up while the switch is off.
 - **Off is the default in all three places** - the column, the service fallback and the
   migration. A missing settings row and an unapplied migration both read as off, because an
   unexpected duplicate to everyone who signs up is worse than an expected missing one.
 - The setting is read once per sync run, not per response, so a run agrees with itself.
-- The **member in-app RSVP confirmation is not covered by this switch** and still sends: a
-  member who RSVPs in the app never touched Luma, so nothing else has written to them.
+- The **member in-app RSVP confirmation is not covered by this switch** and always sends.
 
 **Matching an application to a candidate:**
 - [syncResponses.js](server/src/services/syncResponses.js) resolves the candidate a new
@@ -1156,7 +1164,9 @@ The system follows a **recruiting cycle-based workflow**:
   lowercased and a Google Form answer is stored as typed, so an exact compare makes
   `Maria@ucla.edu` a second person. `Candidate.email` is unique but case-sensitive, so two
   rows differing only in case can both exist and both match: the **oldest wins**, and the
-  collision is logged for someone to merge.
+  collision is logged for someone to merge. The other UCLA spelling (`x@g.ucla.edu` for
+  `x@ucla.edu`) is tried last, so a check-in under one and an application under the other
+  are one person.
 - A candidate found this way is **backfilled, never overwritten**: only fields that are
   empty on the existing row are filled in from the application.
 - **A typed UID never opens an application.** Applicant pages use `canOpenAsOwner` /

@@ -2,7 +2,7 @@
 // event must persist PENDING_FORM -> CONNECTED (and back), so the state survives
 // a refresh instead of being inferred from the URL fields in the UI.
 //
-// A Luma event link is the other way to satisfy it, and carries a rule of its
+// A Luma event link no longer satisfies it, but still carries a rule of its
 // own: repointing an event at a different Luma event has to drop the resolved
 // evt-... id and the last-synced time that belonged to the old one.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -118,12 +118,10 @@ describe('PATCH /api/admin/events/:id form status', () => {
     expect(prisma.events.update.mock.calls[0][0].data.formStatus).toBeUndefined();
   });
 
-  it('connects on a Luma link alone, with no Google Forms at all', async () => {
+  it('does not connect on a Luma link', async () => {
     const res = await patchEvent({ lumaUrl: 'https://lu.ma/f96xsz0q' });
 
-    expect(res.status).toBe(200);
-    expect((await res.json()).formStatus).toBe('CONNECTED');
-    expect(stored.lumaUrl).toBe('https://lu.ma/f96xsz0q');
+    expect((await res.json()).formStatus).toBe('PENDING_FORM');
   });
 
   it('refuses a link that is not a Luma link, rather than storing it for the routine to choke on', async () => {
@@ -132,15 +130,6 @@ describe('PATCH /api/admin/events/:id form status', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/not a Luma link/);
     expect(prisma.events.update).not.toHaveBeenCalled();
-  });
-
-  it('drops back to pending when the Luma link is cleared and nothing else covers the event', async () => {
-    stored = generatedEvent({ lumaUrl: 'https://lu.ma/f96xsz0q', formStatus: 'CONNECTED' });
-
-    const res = await patchEvent({ lumaUrl: '' });
-
-    expect((await res.json()).formStatus).toBe('PENDING_FORM');
-    expect(stored.lumaUrl).toBeNull();
   });
 });
 

@@ -1,11 +1,8 @@
 // Whether the Google Form event sync sends confirmation emails of its own.
 //
-// It used to, unconditionally. Sign-ups now happen on Luma, which sends its own
-// confirmation and calendar invite the moment somebody registers, so an ATS
-// email on top of that is a second message about the same sign-up arriving up
-// to five minutes later. The sending code is kept and switched off rather than
-// deleted, because the Google Forms path is still there (plan Phase 4 retires
-// it) and a move back should be one toggle, not a revert.
+// It was turned off while sign-ups ran through Luma, which sent its own. Events
+// are back on Google Forms, so nothing else confirms a sign-up: an admin turns
+// this on in Event Management when candidates should get one.
 //
 // **Off by default**, including when the row has never been written: the
 // default has to be the safe direction, and an unexpected duplicate email to

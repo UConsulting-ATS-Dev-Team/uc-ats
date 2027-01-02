@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { respondentName } from './eventFormNames.js';
 
 // Load event form configurations
 function loadEventFormConfig(configType) {
@@ -151,8 +152,9 @@ function transformEventValue(value, mapping) {
   }
 }
 
-// Create a more flexible mapping function that tries to match form fields dynamically
-export function createDynamicEventMapping(formResponse, eventId, configType) {
+// The UID and email are recognised by what the answer looks like; the name only
+// by the question's title, so without `questions` (formQuestions) there is none.
+export function createDynamicEventMapping(formResponse, eventId, configType, questions = []) {
   const answers = formResponse.answers || {};
   const mappedData = {
     responseId: formResponse.responseId,
@@ -161,26 +163,21 @@ export function createDynamicEventMapping(formResponse, eventId, configType) {
     rawResponse: formResponse
   };
 
-  console.log(`Dynamic mapping for ${configType} - Raw answers:`, JSON.stringify(answers, null, 2));
 
   // First, check for respondentEmail at the top level (Google Forms provides this)
   if (formResponse.respondentEmail && !mappedData.email) {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (emailRegex.test(formResponse.respondentEmail)) {
       mappedData.email = formResponse.respondentEmail;
-      console.log(`Found email from respondentEmail: ${formResponse.respondentEmail}`);
     }
   }
 
   // Try to extract common fields by analyzing answer values
-  const nameValues = [];
-  
-  Object.entries(answers).forEach(([questionId, answerData]) => {
+  Object.values(answers).forEach((answerData) => {
     const value = extractAnswerValue(answerData);
     if (!value) return;
 
     const stringValue = String(value).trim();
-    console.log(`Processing question ${questionId}: "${stringValue}"`);
     
     // Email detection - more comprehensive (only if not already found)
     if (!mappedData.email && stringValue.includes('@') && stringValue.includes('.')) {
@@ -188,60 +185,19 @@ export function createDynamicEventMapping(formResponse, eventId, configType) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (emailRegex.test(stringValue)) {
         mappedData.email = stringValue;
-        console.log(`Found email from answer: ${stringValue}`);
       }
     }
     
-    // Student ID detection (9 digits)
-    if (/^\d{9}$/.test(stringValue) && !mappedData.studentId) {
-      mappedData.studentId = stringValue;
-      console.log(`Found student ID: ${stringValue}`);
-    }
-    
-    // Collect potential name values for later processing
-    if (/^[a-zA-Z\s\-']+$/.test(stringValue) && stringValue.length < 50 && stringValue.length > 1) {
-      nameValues.push(stringValue);
+    // Student ID detection: 9 digits, however they were spaced.
+    // "405 123 456" and "405-123-456" are the same UID.
+    const digits = stringValue.replace(/[\s-]/g, '');
+    if (/^\d{9}$/.test(digits) && !mappedData.studentId) {
+      mappedData.studentId = digits;
     }
   });
 
-  // Process collected name values to find first and last names
-  if (nameValues.length > 0) {
-    // First, check if any name value contains spaces (likely a full name field)
-    const fullNameValue = nameValues.find(name => name.includes(' ') && name.trim().split(/\s+/).length >= 2);
-    
-    if (fullNameValue) {
-      // If we found a full name, split it first
-      const nameParts = fullNameValue.trim().split(/\s+/);
-      if (nameParts.length >= 2) {
-        mappedData.firstName = nameParts[0];
-        mappedData.lastName = nameParts.slice(1).join(' ');
-        console.log(`Split full name "${fullNameValue}" into firstName: "${mappedData.firstName}", lastName: "${mappedData.lastName}"`);
-      }
-    } else {
-      // No full name found - we likely have separate first and last name fields
-      // Sort name values by length (shorter names are more likely to be first names)
-      const sortedNames = nameValues.sort((a, b) => a.length - b.length);
-      
-      // Assign first name (shortest name that looks like a first name)
-      if (!mappedData.firstName && sortedNames.length > 0) {
-        mappedData.firstName = sortedNames[0];
-        console.log(`Found first name: ${sortedNames[0]}`);
-      }
-      
-      // Assign last name (second shortest name if multiple names exist)
-      if (!mappedData.lastName && sortedNames.length > 1) {
-        mappedData.lastName = sortedNames[1];
-        console.log(`Found last name: ${sortedNames[1]}`);
-      } else if (!mappedData.lastName && sortedNames.length === 1) {
-        // Only one name value and it doesn't contain spaces
-        // Use it as first name and set last name to empty
-        mappedData.lastName = '';
-        console.log(`Only one single-word name found, setting last name to empty`);
-      }
-    }
-  }
+  Object.assign(mappedData, respondentName(questions, (id) => answers[id] ? extractAnswerValue(answers[id]) : null));
 
-  console.log(`Final mapped data:`, JSON.stringify(mappedData, null, 2));
   return mappedData;
 }
 
