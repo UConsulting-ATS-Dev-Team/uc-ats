@@ -87,7 +87,7 @@ describe('linkTalentAccountToUid', () => {
   it('re-reads the addresses under the UID with the candidate row locked', async () => {
     const user = await linkTalentAccountToUid('u-1', UID, { addressKey: 'candidate' });
 
-    expect(user).toMatchObject({ isExternalTalent: false, studentId: UID, claimedStudentId: null });
+    expect(user).toMatchObject({ isExternalTalent: false, studentId: UID, claimedStudentId: UID });
     const candidateLock = prisma.$queryRaw.mock.calls.map(([s]) => s.join('')).find((sql) => sql.includes('candidates'));
     expect(candidateLock).toContain('FOR UPDATE');
   });
@@ -230,7 +230,7 @@ describe('confirmUidCode', () => {
 
     expect(result.status).toBe('LINKED');
     expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({
-      isExternalTalent: false, studentId: UID, claimedStudentId: null, uidCodeHash: null,
+      isExternalTalent: false, studentId: UID, claimedStudentId: UID, uidCodeHash: null,
     });
   });
 

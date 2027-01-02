@@ -1,16 +1,21 @@
 import express from 'express';
 import prisma from '../prismaClient.js';
 import { requireAuth } from '../middleware/auth.js';
-import { isOwnedBy } from '../utils/applicationOwnership.js';
+import {
+  EMAIL_NOT_CONFIRMED_BODY,
+  canOpenAsOwner,
+  needsEmailConfirmation,
+  ownApplicationWhere,
+} from '../utils/applicationOwnership.js';
 
 const router = express.Router();
 
 // Candidate self-service editing of the details they submitted on the
 // application form.
 //
-// `email` and `studentId` are deliberately NOT editable. They are the two keys
-// isOwnedBy() matches on, so a candidate who could change them could point their
-// account at somebody else's application. Admins change those through
+// `email` and `studentId` are deliberately NOT editable. They are what ties an
+// application to a person, so a candidate who could change them could hand their
+// application to another account or take it out of the member checks. Admins change those through
 // EditCandidateModal, where the change is a deliberate staff action.
 //
 // Documents are not handled here either — the resume has its own versioned
@@ -138,7 +143,11 @@ async function loadOwned(req, res) {
   }
   // Staff are not given an exception here: this endpoint exists so a candidate
   // can correct their own record, and admin edits belong on the admin surface.
-  if (!isOwnedBy(application, req.user)) {
+  if (needsEmailConfirmation(req.user)) {
+    res.status(403).json(EMAIL_NOT_CONFIRMED_BODY);
+    return null;
+  }
+  if (!canOpenAsOwner(application, req.user)) {
     res.status(403).json({ error: 'Only the applicant can update this information.' });
     return null;
   }
@@ -168,23 +177,17 @@ router.patch('/talent-pool', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Choose whether to share your resume with partner organizations.' });
     }
 
-    // Same identifiers isOwnedBy matches on, asked of the table directly so it
-    // covers every application rather than one already in hand.
-    const ownerFilters = [];
-    if (req.user.email) {
-      ownerFilters.push({ email: req.user.email });
-      ownerFilters.push({ candidate: { email: req.user.email } });
-    }
-    if (req.user.studentId) {
-      ownerFilters.push({ studentId: String(req.user.studentId) });
-      ownerFilters.push({ candidate: { studentId: String(req.user.studentId) } });
-    }
-    if (ownerFilters.length === 0) {
+    if (needsEmailConfirmation(req.user)) return res.status(403).json(EMAIL_NOT_CONFIRMED_BODY);
+
+    // The same rule as canOpenAsOwner, asked of the table directly so it covers
+    // every application rather than one already in hand.
+    const ownedWhere = ownApplicationWhere(req.user);
+    if (!ownedWhere) {
       return res.status(404).json({ error: 'No application found for this account' });
     }
 
     const owned = await prisma.application.findMany({
-      where: { OR: ownerFilters },
+      where: ownedWhere,
       select: { id: true },
     });
     if (owned.length === 0) {

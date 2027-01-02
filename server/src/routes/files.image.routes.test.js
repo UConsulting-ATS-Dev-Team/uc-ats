@@ -31,7 +31,7 @@ vi.mock('../services/google/drive.js', () => ({
 }));
 
 const member = { id: 'member-1', role: 'MEMBER', isActive: true, email: 'm@uc.org' };
-const candidate = { id: 'user-1', role: 'USER', isActive: true, email: 'c@ucla.edu', studentId: '912345786' };
+const candidate = { id: 'user-1', role: 'USER', isActive: true, email: 'c@ucla.edu', studentId: '912345786', emailVerifiedAt: new Date('2026-10-01') };
 const ALL = [member, candidate];
 const FILE_ID = '1headshotFileIdAbCdEf';
 

@@ -23,8 +23,12 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireCandidate } from '../middleware/requireCandidate.js';
 import { resolveCandidateCycle } from '../services/activeCycle.js';
 import {
+  APPLICATION_EMAIL_MISMATCH_BODY,
   AmbiguousApplicationError,
+  EMAIL_NOT_CONFIRMED_BODY,
   findOwnApplication,
+  hasApplicationUnderAnotherEmail,
+  needsEmailConfirmation,
 } from '../utils/applicationOwnership.js';
 import { MODIFY_CUTOFF_HOURS } from '../utils/schedulingWindows.js';
 import { checkCanBookSlot, getBookingOptions, getOwnSignups } from '../services/candidateSchedulingView.js';
@@ -39,6 +43,12 @@ import { renderInterviewSlotEmail } from '../services/emailNotifications.js';
 
 const router = express.Router();
 router.use(requireAuth, requireCandidate);
+// Said outright: answering "no interviews" would leave someone waiting on a
+// page that will never fill in.
+router.use((req, res, next) =>
+  needsEmailConfirmation(req.user) ? res.status(403).json(EMAIL_NOT_CONFIRMED_BODY) : next());
+
+class ApplicationEmailMismatchError extends Error {}
 
 const signupPageUrl = `${config.clientUrl}/interview-signup`;
 
@@ -53,6 +63,9 @@ function respondToError(res, error, fallbackMessage) {
         'We found more than one application under your details, so we cannot tell which one to book. Please contact recruitment.',
       code: 'AMBIGUOUS_APPLICATION',
     });
+  }
+  if (error instanceof ApplicationEmailMismatchError) {
+    return res.status(409).json(APPLICATION_EMAIL_MISMATCH_BODY);
   }
   if (error?.status && error?.message) {
     return res.status(error.status).json({ error: error.message });
@@ -84,6 +97,9 @@ async function resolveOwnApplication(req) {
   const cycle = await resolveCandidateCycle(prisma);
   if (!cycle) return { cycle: null, application: null };
   const application = await findOwnApplication(prisma, req.user, cycle.id);
+  if (!application && (await hasApplicationUnderAnotherEmail(prisma, req.user, cycle.id))) {
+    throw new ApplicationEmailMismatchError();
+  }
   return { cycle, application };
 }
 

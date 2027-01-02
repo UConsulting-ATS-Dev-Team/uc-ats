@@ -40,7 +40,7 @@ vi.mock('../prismaClient.js', () => ({
 
 const adminUser = { id: 'admin-1', role: 'ADMIN', isActive: true, email: 'admin@example.com' };
 const memberUser = { id: 'member-1', role: 'MEMBER', isActive: true, email: 'member@example.com' };
-const candidateUser = { id: 'user-1', role: 'USER', isActive: true, email: 'cand@example.com', studentId: '405123456' };
+const candidateUser = { id: 'user-1', role: 'USER', isActive: true, email: 'cand@example.com', studentId: '405123456', emailVerifiedAt: new Date('2026-10-01') };
 
 const tokenFor = (user) => jwt.sign({ userId: user.id }, process.env.JWT_SECRET);
 
@@ -104,7 +104,7 @@ describe('GET /api/application-documents/:documentId/file', () => {
   it('limits an applicant to documents on their own application', async () => {
     await request(VIDEO_URL, { user: candidateUser });
     const { where } = prisma.application.findFirst.mock.calls[0][0];
-    expect(where.AND[0]).toEqual({ OR: [{ studentId: '405123456' }, { email: 'cand@example.com' }] });
+    expect(where.AND[0]).toEqual({ OR: [{ email: { equals: 'cand@example.com', mode: 'insensitive' } }] });
   });
 
   it('keeps a sealed application\'s document from staff', async () => {

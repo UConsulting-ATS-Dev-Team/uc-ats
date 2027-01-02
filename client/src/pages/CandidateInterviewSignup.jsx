@@ -59,7 +59,7 @@ export default function CandidateInterviewSignup() {
       setInterviews(options.interviews || []);
       setCutoffHours(mine.modifyCutoffHours ?? DEFAULT_MODIFY_CUTOFF_HOURS);
     } catch (e) {
-      setError(e.message || 'We could not load your interview times.');
+      setError((e.code && e.serverMessage) || e.message || 'We could not load your interview times.');
     } finally {
       setLoading(false);
     }

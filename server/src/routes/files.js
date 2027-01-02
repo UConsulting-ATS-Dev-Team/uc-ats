@@ -1,6 +1,7 @@
 import express from 'express';
 import { getFileStream, getFileMetadata } from '../services/google/drive.js';
 import { requireAuth } from '../middleware/auth.js';
+import { ownApplicationWhere } from '../utils/applicationOwnership.js';
 import { acceptDocumentLink, signDocumentLink } from '../services/documentLinks.js';
 import { parseByteRange } from '../services/byteRange.js';
 import { documentValidators, etagMatches } from '../services/documentValidators.js';
@@ -66,21 +67,13 @@ async function authorizeFileAccess(fileId, user) {
     return referencedByVersionHistory(fileId, null);
   }
 
-  const ownerFilters = [];
-  if (user.email) {
-    ownerFilters.push({ candidate: { email: user.email } });
-    ownerFilters.push({ email: user.email });
-  }
-  if (user.studentId) {
-    ownerFilters.push({ candidate: { studentId: user.studentId } });
-    ownerFilters.push({ studentId: user.studentId });
-  }
-  if (ownerFilters.length === 0) return false;
+  const owned = ownApplicationWhere(user);
+  if (!owned) return false;
 
   const ownAndReferenced = await prisma.application.findFirst({
     where: {
       AND: [
-        { OR: ownerFilters },
+        owned,
         {
           OR: [
             { resumeUrl: { contains: fileId } },
@@ -98,7 +91,7 @@ async function authorizeFileAccess(fileId, user) {
 
   // Not a current document, but it may be a superseded one. Restricted to
   // applications this person owns.
-  return referencedByVersionHistory(fileId, { OR: ownerFilters });
+  return referencedByVersionHistory(fileId, owned);
 }
 
 router.post('/:fileId/link', async (req, res) => {

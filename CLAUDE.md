@@ -1110,13 +1110,15 @@ The system follows a **recruiting cycle-based workflow**:
   collision is logged for someone to merge.
 - A candidate found this way is **backfilled, never overwritten**: only fields that are
   empty on the existing row are filled in from the application.
-- **Known hole, and the reason the conflict above is only bad data rather than a leak:**
-  `GET /api/applications/:id` treats `application.studentId` - the UID as typed on the
-  form - as proof of ownership, and then loads prior applications by the linked
-  `candidateId`. So someone who types another person's UID can open the application *and*
-  see that candidate's history. It is the ownership check that has to be fixed; no choice
-  of candidate resolution closes it, because both directions of the conflict leak through
-  the same door.
+- **A typed UID never opens an application.** Applicant pages use `canOpenAsOwner` /
+  `ownApplicationWhere` (`utils/applicationOwnership.js`), which need a confirmed email
+  matching the address on the application (`@ucla.edu` and `@g.ucla.edu` count as one). The
+  UID and the linked `Candidate` are ignored because sign-up takes both as typed. The one
+  exception is a UID proved through `services/applicantAccounts.js`, recorded as
+  `claimedStudentId === studentId`. Someone who
+  applied from another address gets `APPLICATION_EMAIL_MISMATCH`; an admin links them by
+  correcting the email in Edit Application. `isOwnedBy` stays loose and is only for refusing
+  staff who would act on their own record: never use it to let anyone in.
 
 **One application per candidate per cycle:**
 - People submit twice: once to a replaced form and again to the new one, or the same form

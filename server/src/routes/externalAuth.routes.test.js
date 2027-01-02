@@ -227,7 +227,7 @@ describe('POST /resend-verification', () => {
   const generic = 'If that account needs verification, a new link is on its way.';
 
   it('answers identically for an unknown address', async () => {
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
     const res = await post('/api/auth/resend-verification', { email: 'nobody@g.ucla.edu' });
     expect(res.status).toBe(200);
     expect((await res.json()).message).toBe(generic);
@@ -235,7 +235,7 @@ describe('POST /resend-verification', () => {
   });
 
   it('answers identically for an already-verified account', async () => {
-    prisma.user.findUnique.mockResolvedValue({
+    prisma.user.findFirst.mockResolvedValue({
       id: 'talent-1',
       email: 'joski@g.ucla.edu',
       isExternalTalent: true,
@@ -247,7 +247,7 @@ describe('POST /resend-verification', () => {
   });
 
   it('sends a fresh link for a pending account whose cooldown has passed', async () => {
-    prisma.user.findUnique.mockResolvedValue({
+    prisma.user.findFirst.mockResolvedValue({
       id: 'talent-1',
       email: 'joski@g.ucla.edu',
       fullName: 'Joski Bruin',
@@ -261,7 +261,7 @@ describe('POST /resend-verification', () => {
   });
 
   it('silently declines inside the cooldown rather than becoming a signup probe', async () => {
-    prisma.user.findUnique.mockResolvedValue({
+    prisma.user.findFirst.mockResolvedValue({
       id: 'talent-1',
       email: 'joski@g.ucla.edu',
       isExternalTalent: true,
